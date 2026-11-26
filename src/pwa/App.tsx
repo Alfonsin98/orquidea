@@ -11,6 +11,7 @@ import { NewCareLogModal } from './modals/NewCareLogModal';
 import {
   deleteCareLog,
   deleteOrchid,
+  ensurePersistentStorage,
   getAllLogs,
   getAllOrchids,
   getAllTipFeedback,
@@ -38,6 +39,7 @@ export const App: React.FC = () => {
   const [showNewOrchid, setShowNewOrchid] = useState(false);
   const [editingOrchid, setEditingOrchid] = useState<Orchid | null>(null);
   const [showNewLog, setShowNewLog] = useState(false);
+  const [editingLog, setEditingLog] = useState<CareLog | null>(null);
   const [targetLogOrchidId, setTargetLogOrchidId] = useState<string | undefined>(undefined);
 
   // Toast
@@ -116,6 +118,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     let isMounted = true;
     const init = async () => {
+      await ensurePersistentStorage();
       if (isMounted) {
         await loadAllData();
       }
@@ -159,6 +162,7 @@ export const App: React.FC = () => {
 
   // Manejadores de Bitácora
   const handleQuickLog = (orchid: Orchid) => {
+    setEditingLog(null);
     setTargetLogOrchidId(orchid.id);
     setShowNewLog(true);
   };
@@ -166,8 +170,13 @@ export const App: React.FC = () => {
   const handleSaveCareLog = async (log: CareLog) => {
     await saveCareLog(log);
     setShowNewLog(false);
-    showToast('¡Registro guardado y modelo reentrenado!');
+    setEditingLog(null);
+    showToast(editingLog ? '¡Registro actualizado y modelo recalibrado!' : '¡Registro guardado y modelo reentrenado!');
     await loadAllData();
+    if (detailOrchid && detailOrchid.id === log.orchidId) {
+      const updatedLogs = await getLogsForOrchid(detailOrchid.id);
+      setDetailLogs(updatedLogs);
+    }
   };
 
   const handleDeleteLog = async (logId: string) => {
@@ -175,6 +184,10 @@ export const App: React.FC = () => {
       await deleteCareLog(logId);
       showToast('Registro eliminado.');
       await loadAllData();
+      if (detailOrchid) {
+        const updatedLogs = await getLogsForOrchid(detailOrchid.id);
+        setDetailLogs(updatedLogs);
+      }
     }
   };
 
@@ -418,7 +431,13 @@ export const App: React.FC = () => {
           }}
           onDelete={handleDeleteOrchid}
           onAddLog={(orc) => {
+            setEditingLog(null);
             setTargetLogOrchidId(orc.id);
+            setShowNewLog(true);
+          }}
+          onEditLog={(log) => {
+            setEditingLog(log);
+            setTargetLogOrchidId(log.orchidId);
             setShowNewLog(true);
           }}
           onDeleteLog={handleDeleteLog}
@@ -441,7 +460,11 @@ export const App: React.FC = () => {
         <NewCareLogModal
           orchids={orchids}
           initialOrchidId={targetLogOrchidId}
-          onClose={() => setShowNewLog(false)}
+          initialLog={editingLog}
+          onClose={() => {
+            setShowNewLog(false);
+            setEditingLog(null);
+          }}
           onSave={handleSaveCareLog}
         />
       )}

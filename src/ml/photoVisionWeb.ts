@@ -1,4 +1,5 @@
 import { PhotoTargetPart, PhotoVisionMetrics } from '../types/orchid';
+import { getPreferredPhotoMaxDim } from '../constants/appConfig';
 import { analyzePixelsRGBA } from './pixelSegmentation';
 
 export { analyzePixelsRGBA };
@@ -39,7 +40,7 @@ function loadImage(source: File | Blob | string): Promise<HTMLImageElement> {
  */
 export async function optimizeImageForWeb(
   imageSource: File | Blob | string,
-  maxDimension = 1600,
+  maxDimension = getPreferredPhotoMaxDim(),
   quality = 0.88
 ): Promise<string> {
   const img = await loadImage(imageSource);
@@ -87,10 +88,10 @@ export async function analyzePhotoInBrowser(
   // Cargar imagen original completa
   const img = await loadImage(imageSource);
 
-  // 1. Generar imagen optimizada en Alta Definición (hasta 1600px)
+  // 1. Generar imagen optimizada según preferencia (HD 1600px o Estándar 1200px)
   let hdWidth = img.naturalWidth || img.width || 800;
   let hdHeight = img.naturalHeight || img.height || 600;
-  const maxHdDim = 1600;
+  const maxHdDim = getPreferredPhotoMaxDim();
 
   if (hdWidth > maxHdDim || hdHeight > maxHdDim) {
     if (hdWidth > hdHeight) {

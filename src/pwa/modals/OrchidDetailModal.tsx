@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   X,
   Droplet,
@@ -26,6 +26,8 @@ import {
 } from '../../data/orchidCatalog';
 import { MLAttributionBar } from '../components/MLAttributionBar';
 import { TipCard } from '../components/TipCard';
+import { EvolutionChart } from '../components/EvolutionChart';
+import { scheduleWateringInCalendar } from '../../utils/calendarExport';
 
 interface Props {
   orchid: Orchid;
@@ -35,6 +37,7 @@ interface Props {
   onEdit: (orchid: Orchid) => void;
   onDelete: (id: string) => void;
   onAddLog: (orchid: Orchid) => void;
+  onEditLog: (log: CareLog) => void;
   onDeleteLog: (logId: string) => void;
   onTipFeedback: (tipKey: string, feedback: TipFeedbackValue) => void;
 }
@@ -49,6 +52,7 @@ export const OrchidDetailModal: React.FC<Props> = ({
   onEdit,
   onDelete,
   onAddLog,
+  onEditLog,
   onDeleteLog,
   onTipFeedback,
 }) => {
@@ -107,7 +111,22 @@ export const OrchidDetailModal: React.FC<Props> = ({
 
   const handleMouseUp = () => setIsDragging(false);
 
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartScaleRef = useRef<number>(1);
+
+  const getTouchDistance = (t1: React.Touch, t2: React.Touch) => {
+    const dx = t1.clientX - t2.clientX;
+    const dy = t1.clientY - t2.clientY;
+    return Math.hypot(dx, dy);
+  };
+
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      setIsDragging(false);
+      pinchStartDistRef.current = getTouchDistance(e.touches[0], e.touches[1]);
+      pinchStartScaleRef.current = zoomScale;
+      return;
+    }
     if (zoomScale <= 1 || e.touches.length !== 1) return;
     setIsDragging(true);
     const touch = e.touches[0];
@@ -115,12 +134,27 @@ export const OrchidDetailModal: React.FC<Props> = ({
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    if (!isDragging || zoomScale <= 1) return;
+    if (e.touches.length === 2 && pinchStartDistRef.current) {
+      const dist = getTouchDistance(e.touches[0], e.touches[1]);
+      const ratio = dist / pinchStartDistRef.current;
+      const nextScale = Math.max(1, Math.min(3.5, Number((pinchStartScaleRef.current * ratio).toFixed(2))));
+      setZoomScale(nextScale);
+      if (nextScale === 1) setPanOffset({ x: 0, y: 0 });
+      return;
+    }
+    if (!isDragging || zoomScale <= 1 || e.touches.length !== 1) return;
     const touch = e.touches[0];
     setPanOffset({ x: touch.clientX - dragStart.x, y: touch.clientY - dragStart.y });
   };
 
-  const handleTouchEnd = () => setIsDragging(false);
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (e.touches.length < 2) {
+      pinchStartDistRef.current = null;
+    }
+    if (e.touches.length === 0) {
+      setIsDragging(false);
+    }
+  };
 
   const isWaterDue = prediction.daysUntilNextWatering <= 0;
   const isUrgent = prediction.daysUntilNextWatering <= -2;
@@ -550,6 +584,9 @@ export const OrchidDetailModal: React.FC<Props> = ({
                 </div>
               )}
 
+              {/* Gráfica de Evolución Botánica (Clorofila y Velamen) */}
+              <EvolutionChart logs={logs} />
+
               {/* Lista de Fotos en Rejilla Responsiva */}
               {filteredPhotos.length === 0 ? (
                 <div className="card" style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--color-text-muted)' }}>
@@ -651,8 +688,25 @@ export const OrchidDetailModal: React.FC<Props> = ({
                           </div>
                         )}
 
-                        {/* Pie con botón eliminar registro */}
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8, paddingTop: 6, borderTop: '1px solid #EDF2EE' }}>
+                        {/* Pie con botones editar y eliminar registro */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, paddingTop: 6, borderTop: '1px solid #EDF2EE' }}>
+                          <button
+                            onClick={() => onEditLog(log)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: 'var(--color-primary-dark)',
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                          >
+                            <Edit size={13} />
+                            <span>Editar</span>
+                          </button>
                           <button
                             onClick={() => onDeleteLog(log.id)}
                             style={{
@@ -706,9 +760,29 @@ export const OrchidDetailModal: React.FC<Props> = ({
                     ? '¡Turno de regar hoy según ML!'
                     : `Próximo riego estimado en ~${prediction.daysUntilNextWatering} días`}
                 </div>
-                <p style={{ margin: 0, fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                <p style={{ margin: '0 0 10px 0', fontSize: 12, color: 'var(--color-text-secondary)' }}>
                   Intervalo proyectado: <strong>{prediction.predictedWaterIntervalDays} días</strong> (base del género: {prediction.botanicalPriorWaterDays} días).
                 </p>
+                <button
+                  type="button"
+                  onClick={() => scheduleWateringInCalendar(orchid, prediction)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '7px 12px',
+                    borderRadius: 10,
+                    border: '1px solid var(--color-water)',
+                    backgroundColor: 'var(--color-water-light)',
+                    color: 'var(--color-water)',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Calendar size={14} />
+                  <span>Agendar próximo riego en Calendario</span>
+                </button>
               </div>
 
               {/* Lista de Registros de Riego y Atomización */}
@@ -733,12 +807,22 @@ export const OrchidDetailModal: React.FC<Props> = ({
                           {log.watered && <span className="badge badge-water">💧 Regada</span>}
                           {log.misted && <span className="badge badge-primary">💨 Atomizada</span>}
                         </div>
-                        <button
-                          onClick={() => onDeleteLog(log.id)}
-                          style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer', padding: 2 }}
-                        >
-                          <X size={15} />
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <button
+                            onClick={() => onEditLog(log)}
+                            style={{ background: 'none', border: 'none', color: 'var(--color-primary-dark)', cursor: 'pointer', padding: 2 }}
+                            title="Editar registro"
+                          >
+                            <Edit size={14} />
+                          </button>
+                          <button
+                            onClick={() => onDeleteLog(log.id)}
+                            style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer', padding: 2 }}
+                            title="Eliminar registro"
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
                       </div>
 
                       {/* Detalles del método y raíces */}
@@ -796,12 +880,22 @@ export const OrchidDetailModal: React.FC<Props> = ({
                           </span>
                           <span className="badge badge-orchid">🧪 Fertilizada</span>
                         </div>
-                        <button
-                          onClick={() => onDeleteLog(log.id)}
-                          style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer', padding: 2 }}
-                        >
-                          <X size={15} />
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <button
+                            onClick={() => onEditLog(log)}
+                            style={{ background: 'none', border: 'none', color: 'var(--color-primary-dark)', cursor: 'pointer', padding: 2 }}
+                            title="Editar registro"
+                          >
+                            <Edit size={14} />
+                          </button>
+                          <button
+                            onClick={() => onDeleteLog(log.id)}
+                            style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer', padding: 2 }}
+                            title="Eliminar registro"
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
                       </div>
 
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12, marginBottom: 6 }}>
@@ -1094,8 +1188,8 @@ export const OrchidDetailModal: React.FC<Props> = ({
                 }}
               >
                 {zoomScale > 1
-                  ? 'Arrastra para moverte • Doble toque para volver a 100%'
-                  : 'Doble toque o usa (+) para ampliar raíces y hojas con nitidez'}
+                  ? 'Arrastra o pellizca con 2 dedos • Doble toque para 100%'
+                  : 'Pellizca, doble toque o usa (+) para ampliar con nitidez'}
               </div>
             </div>
           )}

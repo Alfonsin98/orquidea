@@ -27,6 +27,7 @@ import { analyzePhotoInBrowser } from '../../ml/photoVisionWeb';
 interface Props {
   orchids: Orchid[];
   initialOrchidId?: string;
+  initialLog?: CareLog | null;
   onClose: () => void;
   onSave: (log: CareLog) => void;
 }
@@ -34,63 +35,84 @@ interface Props {
 export const NewCareLogModal: React.FC<Props> = ({
   orchids,
   initialOrchidId,
+  initialLog,
   onClose,
   onSave,
 }) => {
   const fileCameraRef = useRef<HTMLInputElement>(null);
   const fileGalleryRef = useRef<HTMLInputElement>(null);
 
-  const [selectedOrchidId, setSelectedOrchidId] = useState(initialOrchidId || orchids[0]?.id || '');
+  const [selectedOrchidId, setSelectedOrchidId] = useState(
+    initialLog?.orchidId || initialOrchidId || orchids[0]?.id || ''
+  );
   const selectedOrchid = orchids.find((o) => o.id === selectedOrchidId);
 
   // Fecha del registro (editable, default hoy)
-  const [recordedDate, setRecordedDate] = useState(() => new Date().toISOString().substring(0, 10));
+  const [recordedDate, setRecordedDate] = useState(() =>
+    initialLog
+      ? new Date(initialLog.recordedAt).toISOString().substring(0, 10)
+      : new Date().toISOString().substring(0, 10)
+  );
 
   // 1. Riego
-  const [watered, setWatered] = useState(true);
-  const [wateringMethod, setWateringMethod] = useState<WateringMethod>('inmersion');
+  const [watered, setWatered] = useState(initialLog ? initialLog.watered : true);
+  const [wateringMethod, setWateringMethod] = useState<WateringMethod>(
+    initialLog?.wateringMethod && initialLog.wateringMethod !== 'ninguno'
+      ? initialLog.wateringMethod
+      : 'inmersion'
+  );
   const [wateringNotes, setWateringNotes] = useState('');
 
   // 2. Atomización / Pulverización
-  const [misted, setMisted] = useState(false);
-  const [mistingNotes, setMistingNotes] = useState('');
+  const [misted, setMisted] = useState(initialLog?.misted ?? false);
+  const [mistingNotes, setMistingNotes] = useState(initialLog?.mistingNotes || '');
 
   // 3. Fertilización
-  const [fertilized, setFertilized] = useState(false);
-  const [fertilizerType, setFertilizerType] = useState<FertilizerType>('equilibrado_20_20_20');
-  const [fertilizerDose, setFertilizerDose] = useState<FertilizerDose>('cuarto');
-  const [fertilizerNotes, setFertilizerNotes] = useState('');
+  const [fertilized, setFertilized] = useState(initialLog ? initialLog.fertilized : false);
+  const [fertilizerType, setFertilizerType] = useState<FertilizerType>(
+    initialLog?.fertilizerType && initialLog.fertilizerType !== 'ninguno'
+      ? initialLog.fertilizerType
+      : 'equilibrado_20_20_20'
+  );
+  const [fertilizerDose, setFertilizerDose] = useState<FertilizerDose>(
+    initialLog?.fertilizerDose && initialLog.fertilizerDose !== 'ninguna'
+      ? initialLog.fertilizerDose
+      : 'cuarto'
+  );
+  const [fertilizerNotes, setFertilizerNotes] = useState(initialLog?.fertilizerNotes || '');
 
   // 4. Trasplante o poda
-  const repotted = false;
-  const newSubstrate: SubstrateType = selectedOrchid?.substrate || 'corteza_pino';
-  const pruned = false;
+  const repotted = initialLog?.repotted ?? false;
+  const newSubstrate: SubstrateType = initialLog?.newSubstrate || selectedOrchid?.substrate || 'corteza_pino';
+  const pruned = initialLog?.pruned ?? false;
 
   // 5. Morfología & Crecimiento
-  const [rootCondition, setRootCondition] = useState<RootCondition>('plateadas_secas');
-  const [leafCondition, setLeafCondition] = useState<LeafCondition>('firmes_verdes');
-  const pseudobulbCondition: PseudobulbCondition = 'no_aplica';
-  const growthStage: GrowthStage = selectedOrchid?.currentStage || 'vegetativo';
-  const [leafCount, setLeafCount] = useState('4');
-  const [spikeCount, setSpikeCount] = useState('0');
-  const bloomCount = '0';
-  const [healthScore, setHealthScore] = useState('85');
+  const [rootCondition, setRootCondition] = useState<RootCondition>(initialLog?.rootCondition || 'plateadas_secas');
+  const [leafCondition, setLeafCondition] = useState<LeafCondition>(initialLog?.leafCondition || 'firmes_verdes');
+  const pseudobulbCondition: PseudobulbCondition = initialLog?.pseudobulbCondition || 'no_aplica';
+  const growthStage: GrowthStage = initialLog?.growthStage || selectedOrchid?.currentStage || 'vegetativo';
+  const [leafCount, setLeafCount] = useState(initialLog?.leafCount?.toString() || '4');
+  const [spikeCount, setSpikeCount] = useState(initialLog?.spikeCount?.toString() || '0');
+  const bloomCount = initialLog?.bloomCount?.toString() || '0';
+  const [healthScore, setHealthScore] = useState(initialLog?.healthScore?.toString() || '85');
 
   // Ambiente
-  const [tempDay, setTempDay] = useState(selectedOrchid?.baselineTempDayC?.toString() || '23');
-  const tempNight = selectedOrchid?.baselineTempNightC?.toString() || '18';
-  const humidity = selectedOrchid?.baselineHumidityPct?.toString() || '60';
+  const [tempDay, setTempDay] = useState(
+    initialLog?.tempDayC?.toString() || selectedOrchid?.baselineTempDayC?.toString() || '23'
+  );
+  const tempNight = initialLog?.tempNightC?.toString() || selectedOrchid?.baselineTempNightC?.toString() || '18';
+  const humidity = initialLog?.humidityPct?.toString() || selectedOrchid?.baselineHumidityPct?.toString() || '60';
 
   // Foto y Visión Local
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
-  const [photoTargetPart, setPhotoTargetPart] = useState<PhotoTargetPart>('raices');
-  const [photoMetrics, setPhotoMetrics] = useState<PhotoVisionMetrics | null>(null);
+  const [photoUri, setPhotoUri] = useState<string | null>(initialLog?.photoUri || null);
+  const [photoTargetPart, setPhotoTargetPart] = useState<PhotoTargetPart>(initialLog?.photoTargetPart || 'raices');
+  const [photoMetrics, setPhotoMetrics] = useState<PhotoVisionMetrics | null>(initialLog?.photoMetrics || null);
   const [analyzingPhoto, setAnalyzingPhoto] = useState(false);
   const [rawFile, setRawFile] = useState<File | null>(null);
   const [previewZoomed, setPreviewZoomed] = useState(false);
 
   // Notas generales
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(initialLog?.notes || '');
   const [saving, setSaving] = useState(false);
 
   const handlePhotoFile = async (file: File) => {
@@ -148,15 +170,15 @@ export const NewCareLogModal: React.FC<Props> = ({
     // Fecha con timestamp
     const logDate = recordedDate ? new Date(`${recordedDate}T12:00:00`).toISOString() : new Date().toISOString();
 
-    // Notas consolidadas
+    // Notas consolidadas (evitar duplicar prefijos si se está editando)
     const noteParts: string[] = [];
     if (wateringNotes.trim()) noteParts.push(`[Riego] ${wateringNotes.trim()}`);
-    if (mistingNotes.trim()) noteParts.push(`[Atomización] ${mistingNotes.trim()}`);
-    if (fertilizerNotes.trim()) noteParts.push(`[Fertilización] ${fertilizerNotes.trim()}`);
+    if (!initialLog && mistingNotes.trim()) noteParts.push(`[Atomización] ${mistingNotes.trim()}`);
+    if (!initialLog && fertilizerNotes.trim()) noteParts.push(`[Fertilización] ${fertilizerNotes.trim()}`);
     if (notes.trim()) noteParts.push(notes.trim());
 
     const logToSave: CareLog = {
-      id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      id: initialLog?.id || `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       orchidId: selectedOrchidId,
       recordedAt: logDate,
       eventType,
@@ -200,7 +222,7 @@ export const NewCareLogModal: React.FC<Props> = ({
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Droplet size={20} color="var(--color-primary)" />
-            <h3>Nuevo Registro de Avance y Cuidados</h3>
+            <h3>{initialLog ? 'Editar Registro de Bitácora' : 'Nuevo Registro de Avance y Cuidados'}</h3>
           </div>
           <button className="modal-close-btn" onClick={onClose}>
             <X size={20} />
@@ -727,7 +749,7 @@ export const NewCareLogModal: React.FC<Props> = ({
           {/* Botón Guardar */}
           <button type="submit" className="btn-primary" disabled={saving}>
             <CheckCircle size={18} />
-            <span>{saving ? 'Guardando...' : 'Guardar Registro'}</span>
+            <span>{saving ? 'Guardando...' : initialLog ? 'Actualizar Registro' : 'Guardar Registro'}</span>
           </button>
         </form>
 

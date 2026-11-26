@@ -1,6 +1,17 @@
-import React, { useRef, useState } from 'react';
-import { Download, Upload, RefreshCw, ShieldCheck, Share, Smartphone, Check } from 'lucide-react';
-import { exportDatabaseBackup, importDatabaseBackup, resetToDemoData } from '../../db/indexedDb';
+import React, { useEffect, useRef, useState } from 'react';
+import { Download, Upload, RefreshCw, ShieldCheck, Share, Smartphone, Check, Camera } from 'lucide-react';
+import {
+  exportDatabaseBackup,
+  getStorageUsageInfo,
+  importDatabaseBackup,
+  resetToDemoData,
+} from '../../db/indexedDb';
+import {
+  APP_VERSION_LABEL,
+  getPhotoQualityPreset,
+  PhotoQualityPreset,
+  setPhotoQualityPreset,
+} from '../../constants/appConfig';
 
 interface Props {
   onDataChanged: () => void;
@@ -10,12 +21,24 @@ interface Props {
 export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
+  const [storageInfo, setStorageInfo] = useState<{ usedMB: number; quotaMB: number | null; persisted: boolean } | null>(null);
+  const [photoQuality, setPhotoQuality] = useState<PhotoQualityPreset>(() => getPhotoQualityPreset());
+
+  useEffect(() => {
+    getStorageUsageInfo().then(setStorageInfo);
+  }, []);
+
+  const handleQualityChange = (preset: PhotoQualityPreset) => {
+    setPhotoQualityPreset(preset);
+    setPhotoQuality(preset);
+    showToast(preset === 'hd' ? 'Calidad fotográfica: HD (1600px)' : 'Calidad fotográfica: Estándar (1200px)');
+  };
 
   const handleExport = async () => {
     try {
       setLoading(true);
-      const filename = await exportDatabaseBackup();
-      showToast(`¡Respaldo descargado: ${filename}!`);
+      const { fileName, shared } = await exportDatabaseBackup();
+      showToast(shared ? `Respaldo listo para guardar (${fileName})` : `¡Respaldo descargado: ${fileName}!`);
     } catch (e: any) {
       alert(`Error al exportar: ${e.message}`);
     } finally {
@@ -85,7 +108,7 @@ export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
           </div>
           <div className="card" style={{ marginBottom: 14 }}>
             <p style={{ fontSize: 12.5, color: 'var(--color-text-secondary)', lineHeight: '18px', margin: '0 0 10px 0' }}>
-              Versión actual: <strong>OrquiML v4 (Fotos HD & Zoom)</strong>. Si se realizaron cambios recientes en el código, puedes forzar la descarga de la última versión aquí:
+              Versión actual: <strong>{APP_VERSION_LABEL}</strong>. Si se realizaron cambios recientes en el código, puedes forzar la descarga de la última versión aquí:
             </p>
             <button
               onClick={handleCheckUpdates}
@@ -96,6 +119,62 @@ export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
               <RefreshCw size={16} />
               <span>{loading ? 'Actualizando...' : 'Comprobar y Forzar Actualización'}</span>
             </button>
+          </div>
+
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', letterSpacing: '0.8px', margin: '0 0 8px 4px' }}>
+            CALIDAD DE FOTOS Y ALMACENAMIENTO
+          </div>
+          <div className="card" style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Camera size={17} color="var(--color-primary)" />
+              <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--color-text)' }}>Resolución al guardar fotos</span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+              <button
+                type="button"
+                onClick={() => handleQualityChange('hd')}
+                style={{
+                  flex: 1,
+                  padding: '8px 10px',
+                  borderRadius: 10,
+                  border: '1px solid',
+                  borderColor: photoQuality === 'hd' ? 'var(--color-primary)' : 'var(--color-border)',
+                  backgroundColor: photoQuality === 'hd' ? 'var(--color-primary-light)' : '#FFF',
+                  color: photoQuality === 'hd' ? 'var(--color-primary-dark)' : 'var(--color-text-secondary)',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                HD (1600px)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQualityChange('standard')}
+                style={{
+                  flex: 1,
+                  padding: '8px 10px',
+                  borderRadius: 10,
+                  border: '1px solid',
+                  borderColor: photoQuality === 'standard' ? 'var(--color-primary)' : 'var(--color-border)',
+                  backgroundColor: photoQuality === 'standard' ? 'var(--color-primary-light)' : '#FFF',
+                  color: photoQuality === 'standard' ? 'var(--color-primary-dark)' : 'var(--color-text-secondary)',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Estándar (1200px)
+              </button>
+            </div>
+            {storageInfo && (
+              <div style={{ fontSize: 11.5, color: 'var(--color-text-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid #EDF2EE' }}>
+                <span>Espacio usado: <strong>{storageInfo.usedMB} MB</strong></span>
+                <span className={`badge ${storageInfo.persisted ? 'badge-primary' : 'badge-neutral'}`}>
+                  {storageInfo.persisted ? 'Almacenamiento Protegido' : 'Almacenamiento Local'}
+                </span>
+              </div>
+            )}
           </div>
 
           <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', letterSpacing: '0.8px', margin: '0 0 8px 4px' }}>

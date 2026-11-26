@@ -1,4 +1,5 @@
-const CACHE_NAME = 'orquiml-v4';
+const CACHE_NAME = 'orquiml-v5';
+const NETWORK_TIMEOUT_MS = 2200;
 
 const PRECACHE_ASSETS = [
   './',
@@ -28,16 +29,24 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+/**
+ * Fetch con timeout corto para evitar que redes débiles ("1 rayita")
+ * dejen congelada la apertura de la PWA en iOS.
+ */
+function fetchWithTimeout(request, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(request, { signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 // 3. Manejo de peticiones:
-// - HTML / Navegación: ESTRATEGIA NETWORK-FIRST con fallback a Caché
-//   (Garantiza que en cuanto hay internet, el iPhone descargue la última versión de código al abrirse)
-// - Recursos de aplicación (JS, CSS, Imágenes): ESTRATEGIA CACHE-FIRST con actualización en segundo plano
+// - HTML / Navegación: NETWORK-FIRST con timeout de 2.2s y fallback a Caché
+// - Recursos estáticos/compilados (JS con hash, CSS, imágenes): CACHE-FIRST con refresco en segundo plano
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
 
-  // Comprobar si la petición es de navegación (HTML principal)
   const isNavigation =
     event.request.mode === 'navigate' ||
     (event.request.headers.get('accept') && event.request.headers.get('accept').includes('text/html')) ||
@@ -46,9 +55,8 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('/orquidea');
 
   if (isNavigation) {
-    // NETWORK-FIRST PARA HTML
     event.respondWith(
-      fetch(event.request)
+      fetchWithTimeout(event.request, NETWORK_TIMEOUT_MS)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const copy = networkResponse.clone();
@@ -57,7 +65,6 @@ self.addEventListener('fetch', (event) => {
           return networkResponse;
         })
         .catch(() => {
-          // Si no hay internet (offline), responder con la versión guardada en caché
           return caches.match(event.request).then((cached) => {
             return cached || caches.match('./index.html') || caches.match('./');
           });
@@ -66,11 +73,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // CACHE-FIRST PARA ACTIVOS ESTÁTICOS Y COMPILADOS (JS con hash, CSS, iconos)
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
-        // Devolver de caché de inmediato (máxima velocidad y 100% offline)
         fetch(event.request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
@@ -81,7 +86,6 @@ self.addEventListener('fetch', (event) => {
         return cachedResponse;
       }
 
-      // Si no estaba en caché, buscar en la red y guardar copia
       return fetch(event.request)
         .then((networkResponse) => {
           if (!networkResponse || networkResponse.status !== 200) {

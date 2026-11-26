@@ -215,7 +215,47 @@ export async function getAllTipFeedback(): Promise<TipFeedbackRecord[]> {
   });
 }
 
-export async function exportDatabaseBackup(): Promise<string> {
+export async function ensurePersistentStorage(): Promise<boolean> {
+  try {
+    if (navigator.storage && typeof navigator.storage.persist === 'function') {
+      const alreadyPersisted = await navigator.storage.persisted();
+      if (alreadyPersisted) return true;
+      return await navigator.storage.persist();
+    }
+  } catch {
+    // Algunos navegadores restringen persist()
+  }
+  return false;
+}
+
+export async function getStorageUsageInfo(): Promise<{ usedMB: number; quotaMB: number | null; persisted: boolean }> {
+  let usedMB = 0;
+  let quotaMB: number | null = null;
+  let persisted = false;
+
+  try {
+    if (navigator.storage) {
+      if (typeof navigator.storage.estimate === 'function') {
+        const est = await navigator.storage.estimate();
+        if (typeof est.usage === 'number') {
+          usedMB = Number((est.usage / (1024 * 1024)).toFixed(2));
+        }
+        if (typeof est.quota === 'number') {
+          quotaMB = Math.round(est.quota / (1024 * 1024));
+        }
+      }
+      if (typeof navigator.storage.persisted === 'function') {
+        persisted = await navigator.storage.persisted();
+      }
+    }
+  } catch {
+    // Ignorar si navigator.storage no está disponible
+  }
+
+  return { usedMB, quotaMB, persisted };
+}
+
+export async function exportDatabaseBackup(): Promise<{ fileName: string; shared: boolean }> {
   const orchids = await getAllOrchids();
   const logs = await getAllLogs();
   const tipFeedback = await getAllTipFeedback();
@@ -233,7 +273,27 @@ export async function exportDatabaseBackup(): Promise<string> {
   const blob = new Blob([jsonString], { type: 'application/json' });
   const fileName = `OrquiML_Backup_${new Date().toISOString().slice(0, 10)}.json`;
 
-  // Descarga directa en navegador / iOS
+  // En iOS Standalone / Safari móvil, usar la hoja nativa de Compartir si soporta archivos
+  if (typeof navigator.share === 'function' && typeof File !== 'undefined') {
+    try {
+      const file = new File([blob], fileName, { type: 'application/json' });
+      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: 'Respaldo OrquiML',
+          text: `Copia de seguridad de ${orchids.length} orquídeas y ${logs.length} bitácoras.`,
+        });
+        return { fileName, shared: true };
+      }
+    } catch (err: any) {
+      // Si el usuario canceló la hoja de compartir, no caer al download forzado
+      if (err?.name === 'AbortError') {
+        return { fileName, shared: true };
+      }
+    }
+  }
+
+  // Fallback estándar de descarga directa en navegador / desktop
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -243,7 +303,7 @@ export async function exportDatabaseBackup(): Promise<string> {
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 
-  return fileName;
+  return { fileName, shared: false };
 }
 
 export async function importDatabaseBackup(jsonString: string): Promise<{
