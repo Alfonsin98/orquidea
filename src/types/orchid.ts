@@ -30,6 +30,8 @@ export type OrchidGenus =
   | 'Rosa / Rosal'
   | 'Hortensia / Gardenia'
   | 'Geranio / Petunia'
+  | 'Corona del Inca / Poinsettia'
+  | 'Palmera de Interior'
   | 'Bonsái';
 
 export type SubstrateType =

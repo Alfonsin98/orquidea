@@ -27,6 +27,7 @@ export interface PlantIdentificationResult {
   expertTips: string[];
   visualHealthNote: string;
   offlineCandidates?: OrchidGenus[];
+  fallbackReason?: string;
 }
 
 const VALID_GENERA = Object.keys(ORCHID_CATALOG) as OrchidGenus[];
@@ -94,7 +95,9 @@ export function matchPlantNameToCatalog(scientificName: string, commonNames: str
     { keywords: ['nephrolepis', 'adiantum', 'asplenium', 'pteris', 'helecho', 'fern'], genus: 'Helecho' },
     { keywords: ['rosa', 'rosal', 'rose'], genus: 'Rosa / Rosal' },
     { keywords: ['hydrangea', 'hortensia', 'gardenia', 'azalea', 'rhododendron'], genus: 'Hortensia / Gardenia' },
-    { keywords: ['pelargonium', 'geranio', 'petunia', 'impatiens'], genus: 'Geranio / Petunia' },
+    { keywords: ['pelargonium', 'geranio', 'petunia', 'impatiens', 'begonia', 'cyclamen', 'ciclamen', 'saintpaulia'], genus: 'Geranio / Petunia' },
+    { keywords: ['euphorbia pulcherrima', 'poinsettia', 'corona del inca', 'flor de pascua', 'nochebuena', 'pascuero'], genus: 'Corona del Inca / Poinsettia' },
+    { keywords: ['dypsis', 'chamaedorea', 'howea', 'areca', 'kentia', 'palmera', 'palm'], genus: 'Palmera de Interior' },
     { keywords: ['bonsai', 'juniperus', 'ulmus', 'acer palmatum'], genus: 'Bonsái' },
   ];
 
@@ -107,30 +110,8 @@ export function matchPlantNameToCatalog(scientificName: string, commonNames: str
   return 'Potos / Philodendron';
 }
 
-async function identifyWithGemini(base64DataUrl: string, apiKey: string): Promise<PlantIdentificationResult> {
-  const base64Only = base64DataUrl.replace(/^data:image\/\w+;base64,/, '');
-
-  const prompt = `Eres un botánico experto. Analiza la foto de esta planta e identifícala con precisión.
-Responde ÚNICAMENTE con un objeto JSON válido (sin markdown ni texto extra) con esta estructura exacta:
-{
-  "commonName": "Nombre común en español claro (ej: Monstera Deliciosa)",
-  "scientificName": "Nombre científico (ej: Monstera deliciosa)",
-  "matchedCatalogGenus": "El más cercano de esta lista exacta: ${VALID_GENERA.join(' | ')}",
-  "confidencePct": 90,
-  "recommendedSubstrate": "Uno de: ${VALID_SUBSTRATES.join(' | ')}",
-  "recommendedLight": "Uno de: ${VALID_LIGHTS.join(' | ')}",
-  "recommendedVentilation": "baja | media | alta",
-  "idealTempDayC": 23,
-  "idealTempNightC": 17,
-  "idealHumidityPct": 60,
-  "baseWaterDays": 7,
-  "currentStage": "Uno de: ${VALID_STAGES.join(' | ')}",
-  "careSummary": "Resumen práctico de 2 a 3 frases sobre riego, luz y cuidados clave en español.",
-  "expertTips": ["Consejo práctico 1", "Consejo práctico 2", "Consejo práctico 3"],
-  "visualHealthNote": "Evaluación breve del estado visual de la planta en la foto (hidratación, color de hojas, floración)."
-}`;
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+async function callGeminiModel(base64Only: string, prompt: string, model: string, apiKey: string) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -149,7 +130,7 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown ni texto extra) co
         },
       ],
       generationConfig: {
-        temperature: 0.2,
+        temperature: 0.15,
         responseMimeType: 'application/json',
       },
     }),
@@ -157,15 +138,51 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown ni texto extra) co
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
-    throw new Error(`Gemini API (${response.status}): ${errText.slice(0, 140)}`);
+    throw new Error(`Gemini ${model} (${response.status}): ${errText.slice(0, 140)}`);
   }
 
-  const data = await response.json();
+  return response.json();
+}
+
+async function identifyWithGemini(base64DataUrl: string, apiKey: string): Promise<PlantIdentificationResult> {
+  const base64Only = base64DataUrl.replace(/^data:image\/\w+;base64,/, '');
+
+  const prompt = `Eres un botánico experto en identificación de plantas ornamentales, de interior, jardín, huerta y orquídeas (incluyendo nombres comunes de Chile y Latinoamérica como "Corona del Inca" = Euphorbia pulcherrima / Poinsettia).
+Analiza cuidadosamente las hojas, brácteas, flores, tallos y forma general de la planta en la foto.
+IMPORTANTE: No asumas que es una orquídea a menos que veas claramente flores o pseudobulbos/velamen de orquídea. Si es una planta común de jardín o interior, identifícala con su nombre real.
+
+Responde ÚNICAMENTE con un objeto JSON válido (sin markdown ni texto extra):
+{
+  "commonName": "Nombre común claro en español (ej: Corona del Inca / Flor de Pascua)",
+  "scientificName": "Nombre científico exacto (ej: Euphorbia pulcherrima)",
+  "matchedCatalogGenus": "El perfil más cercano de esta lista exacta: ${VALID_GENERA.join(' | ')}",
+  "confidencePct": 90,
+  "recommendedSubstrate": "Uno de: ${VALID_SUBSTRATES.join(' | ')}",
+  "recommendedLight": "Uno de: ${VALID_LIGHTS.join(' | ')}",
+  "recommendedVentilation": "baja | media | alta",
+  "idealTempDayC": 22,
+  "idealTempNightC": 16,
+  "idealHumidityPct": 55,
+  "baseWaterDays": 6,
+  "currentStage": "Uno de: ${VALID_STAGES.join(' | ')}",
+  "careSummary": "Resumen práctico de 2 a 3 frases sobre riego, luz y cuidados clave en español para esta especie.",
+  "expertTips": ["Consejo práctico 1", "Consejo práctico 2", "Consejo práctico 3"],
+  "visualHealthNote": "Evaluación breve del estado visual de la planta en la foto."
+}`;
+
+  let data: any;
+  try {
+    data = await callGeminiModel(base64Only, prompt, 'gemini-2.5-flash', apiKey);
+  } catch (errFirst) {
+    console.warn('Reintentando con gemini-2.0-flash:', errFirst);
+    data = await callGeminiModel(base64Only, prompt, 'gemini-2.0-flash', apiKey);
+  }
+
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
   const cleaned = rawText.replace(/```json\s*/gi, '').replace(/```/g, '').trim();
   const parsed = JSON.parse(cleaned);
 
-  const matchedGenus = sanitizeEnum(parsed.matchedCatalogGenus, VALID_GENERA, 'Phalaenopsis');
+  const matchedGenus = sanitizeEnum(parsed.matchedCatalogGenus, VALID_GENERA, 'Geranio / Petunia');
   const catalogProfile = ORCHID_CATALOG[matchedGenus];
 
   return {
@@ -250,22 +267,30 @@ async function identifyWithPlantNet(imageBlob: Blob, apiKey: string): Promise<Pl
 
 /**
  * Clasificador visual local 100% offline como respaldo cuando no hay internet o API Key.
+ * Nunca asume que una foto sin API Key es exactamente una especie; sugiere candidatos y lo indica con claridad.
  */
-async function identifyOfflineFallback(file: File | Blob): Promise<PlantIdentificationResult> {
+async function identifyOfflineFallback(
+  file: File | Blob,
+  fallbackReason: string
+): Promise<PlantIdentificationResult> {
   const { metrics } = await analyzePhotoInBrowser(file, 'planta_completa');
 
   let candidates: OrchidGenus[];
   let detectedStage: GrowthStage = 'vegetativo';
+  let label = 'Planta de Interior / Jardín (Modo Offline)';
 
-  if (metrics.bloomPigmentRatio >= 0.16) {
+  if (metrics.anthocyaninRatio >= 0.08 || metrics.bloomPigmentRatio >= 0.14) {
     detectedStage = 'floracion';
-    candidates = ['Phalaenopsis', 'Rosa / Rosal', 'Hortensia / Gardenia'];
+    label = 'Planta con Flor o Brácteas (Modo Offline)';
+    candidates = ['Corona del Inca / Poinsettia', 'Rosa / Rosal', 'Geranio / Petunia', 'Phalaenopsis'];
   } else if (metrics.greenVigorScore >= 72) {
-    candidates = ['Monstera', 'Potos / Philodendron', 'Helecho'];
+    label = 'Planta Tropical de Follaje (Modo Offline)';
+    candidates = ['Monstera', 'Potos / Philodendron', 'Helecho', 'Palmera de Interior'];
   } else if (metrics.brightnessMean > 0.58 && metrics.greenVigorScore < 55) {
+    label = 'Suculenta o Aromática (Modo Offline)';
     candidates = ['Suculenta (Echeveria/Aloe)', 'Cactus', 'Romero / Lavanda'];
   } else {
-    candidates = ['Phalaenopsis', 'Sansevieria / Zamioculcas', 'Ficus'];
+    candidates = ['Potos / Philodendron', 'Ficus', 'Sansevieria / Zamioculcas', 'Phalaenopsis'];
   }
 
   const primary = candidates[0];
@@ -273,10 +298,10 @@ async function identifyOfflineFallback(file: File | Blob): Promise<PlantIdentifi
 
   return {
     engineUsed: 'offline_fallback',
-    commonName: profile.commonName,
+    commonName: label,
     scientificName: primary,
     matchedCatalogGenus: primary,
-    confidencePct: 52,
+    confidencePct: 45,
     recommendedSubstrate: profile.preferredSubstrates[0],
     recommendedLight: profile.preferredLight[0],
     recommendedVentilation: 'media',
@@ -285,10 +310,11 @@ async function identifyOfflineFallback(file: File | Blob): Promise<PlantIdentifi
     idealHumidityPct: Math.round((profile.idealHumidityRangePct[0] + profile.idealHumidityRangePct[1]) / 2),
     baseWaterDays: profile.baseWaterDays,
     currentStage: detectedStage,
-    careSummary: `${profile.velamenNote} (Sugerencia offline: selecciona abajo si corresponde a otra especie).`,
+    careSummary: `${profile.velamenNote}`,
     expertTips: profile.expertTips,
     visualHealthNote: `${metrics.summary} (Clorofila ${metrics.greenVigorScore}/100).`,
     offlineCandidates: candidates,
+    fallbackReason,
   };
 }
 
@@ -307,13 +333,15 @@ export async function identifyPlantFromPhoto(file: File | Blob): Promise<{
   const geminiKey = getGeminiApiKey();
   const plantNetKey = getPlantNetApiKey();
   const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+  let failureMsg = '';
 
   if (isOnline && geminiKey) {
     try {
       const scanDataUrl = await optimizeImageForWeb(file, 1024, 0.85);
       const result = await identifyWithGemini(scanDataUrl, geminiKey);
       return { result, hdPreviewDataUrl };
-    } catch (err) {
+    } catch (err: any) {
+      failureMsg = err?.message || 'Error al consultar Gemini Vision';
       console.warn('Fallo Gemini Vision, intentando respaldo:', err);
     }
   }
@@ -325,11 +353,18 @@ export async function identifyPlantFromPhoto(file: File | Blob): Promise<{
       const blob = await res.blob();
       const result = await identifyWithPlantNet(blob, plantNetKey);
       return { result, hdPreviewDataUrl };
-    } catch (err) {
+    } catch (err: any) {
+      failureMsg = err?.message || 'Error al consultar PlantNet';
       console.warn('Fallo PlantNet, usando modo offline:', err);
     }
   }
 
-  const offlineResult = await identifyOfflineFallback(file);
+  const fallbackReason = !isOnline
+    ? 'Sin conexión a internet: usando estimación visual local.'
+    : !geminiKey && !plantNetKey
+    ? 'Falta configurar una API Key gratuita (Gemini o PlantNet) en la pestaña Respaldo para identificar especies exactas.'
+    : `No se pudo usar la IA en la nube (${failureMsg}).`;
+
+  const offlineResult = await identifyOfflineFallback(file, fallbackReason);
   return { result: offlineResult, hdPreviewDataUrl };
 }

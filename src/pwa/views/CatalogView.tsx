@@ -158,6 +158,11 @@ export const CatalogView: React.FC<CatalogProps> = ({ onSaveScannedPlant }) => {
             <p style={{ fontSize: 12.5, color: 'var(--color-text)', margin: '0 0 8px 0', lineHeight: '17px' }}>
               {scanResult.result.careSummary}
             </p>
+            {scanResult.result.fallbackReason && (
+              <div style={{ marginBottom: 8, padding: '6px 8px', borderRadius: 8, backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', fontSize: 11, color: '#92400E', lineHeight: '15px' }}>
+                ⚠️ {scanResult.result.fallbackReason}
+              </div>
+            )}
             <div style={{ fontSize: 11.5, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
               <strong>Sustrato sugerido:</strong> {SUBSTRATE_RETENTION_FACTOR[scanResult.result.recommendedSubstrate]?.label} •{' '}
               <strong>Temp ideal:</strong> {scanResult.result.idealTempNightC}–{scanResult.result.idealTempDayC}°C •{' '}

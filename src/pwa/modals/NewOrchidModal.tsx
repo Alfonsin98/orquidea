@@ -260,6 +260,12 @@ export const NewOrchidModal: React.FC<Props> = ({ initialOrchid, onClose, onSave
                   {aiResult.visualHealthNote}
                 </div>
 
+                {aiResult.fallbackReason && (
+                  <div style={{ marginTop: 6, padding: '6px 8px', borderRadius: 8, backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', fontSize: 11, color: '#92400E', lineHeight: '15px' }}>
+                    ⚠️ {aiResult.fallbackReason}
+                  </div>
+                )}
+
                 {aiResult.offlineCandidates && aiResult.offlineCandidates.length > 0 && (
                   <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--color-divider)' }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', marginBottom: 4 }}>
