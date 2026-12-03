@@ -1,4 +1,57 @@
-:root {
+:root,
+[data-theme="morado_rosa"] {
+  --color-bg: #FCF7FF;
+  --color-surface: #FFFFFF;
+  --color-surface-alt: #F6ECFC;
+  --color-primary: #8B2FC9;
+  --color-primary-dark: #6D1B9E;
+  --color-primary-light: #F3E4FC;
+  --color-orchid: #EC4899;
+  --color-orchid-light: #FCE7F3;
+  --color-orchid-deep: #9D174D;
+  --color-water: #0EA5E9;
+  --color-water-light: #E0F2FE;
+  --color-amber: #F59E0B;
+  --color-amber-light: #FEF3C7;
+  --color-danger: #E11D48;
+  --color-danger-light: #FFE4E6;
+  --color-success: #10B981;
+  --color-success-light: #D1FAE5;
+  --color-text: #23142E;
+  --color-text-secondary: #5C446D;
+  --color-text-muted: #8C749E;
+  --color-border: #EADBF3;
+  --color-divider: #F2E7F8;
+  --btn-gradient: linear-gradient(135deg, #8B2FC9 0%, #EC4899 100%);
+}
+
+[data-theme="celeste_lila"] {
+  --color-bg: #F2FAFF;
+  --color-surface: #FFFFFF;
+  --color-surface-alt: #E6F4FE;
+  --color-primary: #0284C7;
+  --color-primary-dark: #0369A1;
+  --color-primary-light: #E0F2FE;
+  --color-orchid: #A855F7;
+  --color-orchid-light: #F3E8FF;
+  --color-orchid-deep: #6B21A8;
+  --color-water: #06B6D4;
+  --color-water-light: #CFFAFE;
+  --color-amber: #F59E0B;
+  --color-amber-light: #FEF3C7;
+  --color-danger: #E11D48;
+  --color-danger-light: #FFE4E6;
+  --color-success: #10B981;
+  --color-success-light: #D1FAE5;
+  --color-text: #0F2336;
+  --color-text-secondary: #3E5B75;
+  --color-text-muted: #708CA6;
+  --color-border: #D4EAF7;
+  --color-divider: #E6F3FC;
+  --btn-gradient: linear-gradient(135deg, #0284C7 0%, #A855F7 100%);
+}
+
+[data-theme="botanico"] {
   --color-bg: #F5F7F4;
   --color-surface: #FFFFFF;
   --color-surface-alt: #ECF2EE;
@@ -21,6 +74,7 @@
   --color-text-muted: #7B9086;
   --color-border: #DCE5DF;
   --color-divider: #E7EFEA;
+  --btn-gradient: linear-gradient(135deg, #1E6B52 0%, #2A8C6C 100%);
 }
 
 * {
@@ -550,7 +604,7 @@ body {
 .btn-primary {
   width: 100%;
   padding: 14px;
-  background-color: var(--color-primary);
+  background: var(--btn-gradient, var(--color-primary));
   color: #FFF;
   border: none;
   border-radius: 14px;
@@ -561,16 +615,18 @@ body {
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  box-shadow: 0 4px 14px rgba(139, 47, 201, 0.22);
+  transition: transform 0.12s ease, opacity 0.15s ease;
 }
 
 .btn-primary:active {
-  background-color: var(--color-primary-dark);
+  transform: scale(0.985);
+  opacity: 0.92;
 }
 
 @media (hover: hover) {
   .btn-primary:hover {
-    background-color: var(--color-primary-dark);
+    opacity: 0.94;
   }
 }
 

@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { X, Camera, Save } from 'lucide-react';
-import { GrowthStage, LightLevel, Orchid, OrchidGenus, SubstrateType, VentilationLevel } from '../../types/orchid';
-import { GROWTH_STAGE_LABELS, LIGHT_LABELS, SUBSTRATE_RETENTION_FACTOR } from '../../data/orchidCatalog';
+import { GrowthStage, LightLevel, Orchid, OrchidGenus, PlantCategory, SubstrateType, VentilationLevel } from '../../types/orchid';
+import { GROWTH_STAGE_LABELS, LIGHT_LABELS, ORCHID_CATALOG, SUBSTRATE_RETENTION_FACTOR } from '../../data/orchidCatalog';
 import { optimizeImageForWeb } from '../../ml/photoVisionWeb';
 
 interface Props {
@@ -10,25 +10,18 @@ interface Props {
   onSave: (orchid: Orchid) => void;
 }
 
-const GENERA: OrchidGenus[] = [
-  'Phalaenopsis',
-  'Cattleya',
-  'Dendrobium',
-  'Oncidium',
-  'Vanda',
-  'Miltoniopsis',
-  'Paphiopedilum',
-  'Cymbidium',
+const PLANT_CATEGORIES: PlantCategory[] = [
+  'Orquídeas',
+  'Tropicales de Interior',
+  'Suculentas y Cactus',
+  'Huerta y Aromáticas',
+  'Jardín y Flor',
+  'Helechos y Bonsái',
 ];
 
-const SUBSTRATES: SubstrateType[] = [
-  'corteza_pino',
-  'musgo_sphagnum',
-  'mixto_corteza_musgo',
-  'arcilla_expandida',
-  'montada_corcho',
-  'piedra_volcanica',
-];
+const GENERA = Object.keys(ORCHID_CATALOG) as OrchidGenus[];
+
+const SUBSTRATES = Object.keys(SUBSTRATE_RETENTION_FACTOR) as SubstrateType[];
 
 const STAGES: GrowthStage[] = [
   'vegetativo',
@@ -193,29 +186,33 @@ export const NewOrchidModal: React.FC<Props> = ({ initialOrchid, onClose, onSave
           </div>
 
           <div className="form-group">
-            <label className="form-label">Género Botánico</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {GENERA.map((g) => (
-                <button
-                  type="button"
-                  key={g}
-                  onClick={() => setGenus(g)}
-                  style={{
-                    padding: '6px 10px',
-                    borderRadius: 10,
-                    border: '1px solid',
-                    borderColor: genus === g ? 'var(--color-primary)' : '#DFE7E2',
-                    backgroundColor: genus === g ? 'var(--color-primary)' : '#F0F5F2',
-                    color: genus === g ? '#FFF' : 'var(--color-text-secondary)',
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {g}
-                </button>
-              ))}
-            </div>
+            <label className="form-label">Tipo / Especie Botánica</label>
+            <select
+              className="form-input"
+              value={genus}
+              onChange={(e) => {
+                const nextGenus = e.target.value as OrchidGenus;
+                setGenus(nextGenus);
+                if (!initialOrchid) {
+                  const prefSub = ORCHID_CATALOG[nextGenus]?.preferredSubstrates[0];
+                  if (prefSub) setSubstrate(prefSub);
+                }
+              }}
+            >
+              {PLANT_CATEGORIES.map((cat) => {
+                const groupItems = GENERA.filter((g) => ORCHID_CATALOG[g].category === cat);
+                if (groupItems.length === 0) return null;
+                return (
+                  <optgroup key={cat} label={cat}>
+                    {groupItems.map((g) => (
+                      <option key={g} value={g}>
+                        {g} — {ORCHID_CATALOG[g].commonName}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
+            </select>
           </div>
 
           <div className="form-group">

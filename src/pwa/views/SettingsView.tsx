@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Upload, RefreshCw, ShieldCheck, Share, Smartphone, Check, Camera } from 'lucide-react';
+import { Download, Upload, RefreshCw, ShieldCheck, Share, Smartphone, Check, Camera, Palette } from 'lucide-react';
 import {
   exportDatabaseBackup,
   getStorageUsageInfo,
@@ -8,9 +8,13 @@ import {
 } from '../../db/indexedDb';
 import {
   APP_VERSION_LABEL,
+  AppThemeKey,
+  applyAppTheme,
   getPhotoQualityPreset,
+  getStoredTheme,
   PhotoQualityPreset,
   setPhotoQualityPreset,
+  THEME_OPTIONS,
 } from '../../constants/appConfig';
 
 interface Props {
@@ -23,10 +27,18 @@ export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
   const [loading, setLoading] = useState(false);
   const [storageInfo, setStorageInfo] = useState<{ usedMB: number; quotaMB: number | null; persisted: boolean } | null>(null);
   const [photoQuality, setPhotoQuality] = useState<PhotoQualityPreset>(() => getPhotoQualityPreset());
+  const [activeTheme, setActiveTheme] = useState<AppThemeKey>(() => getStoredTheme());
 
   useEffect(() => {
     getStorageUsageInfo().then(setStorageInfo);
   }, []);
+
+  const handleThemeChange = (theme: AppThemeKey) => {
+    applyAppTheme(theme);
+    setActiveTheme(theme);
+    const label = THEME_OPTIONS.find((t) => t.key === theme)?.label || theme;
+    showToast(`Tema aplicado: ${label}`);
+  };
 
   const handleQualityChange = (preset: PhotoQualityPreset) => {
     setPhotoQualityPreset(preset);
@@ -101,8 +113,55 @@ export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
   return (
     <div>
       <div className="responsive-grid-2">
-        {/* Columna 1: Actualizaciones y Respaldo */}
+        {/* Columna 1: Tema, Actualizaciones y Respaldo */}
         <div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', letterSpacing: '0.8px', margin: '0 0 8px 4px' }}>
+            PALETA DE COLORES Y TEMA VISUAL
+          </div>
+          <div className="card" style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+              <Palette size={18} color="var(--color-primary)" />
+              <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--color-text)' }}>Personaliza los colores de tu app</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {THEME_OPTIONS.map((t) => {
+                const isSelected = activeTheme === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => handleThemeChange(t.key)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: 12,
+                      border: isSelected ? '2px solid var(--color-primary)' : '1px solid var(--color-border)',
+                      backgroundColor: isSelected ? 'var(--color-primary-light)' : '#FFF',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <div style={{ display: 'flex', gap: 3 }}>
+                        <span style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: t.primaryHex, display: 'inline-block' }} />
+                        <span style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: t.accentHex, display: 'inline-block' }} />
+                        <span style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: t.skyHex, display: 'inline-block' }} />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-text)' }}>{t.label}</div>
+                        <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{t.description}</div>
+                      </div>
+                    </div>
+                    {isSelected && <Check size={16} color="var(--color-primary-dark)" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', letterSpacing: '0.8px', margin: '0 0 8px 4px' }}>
             ACTUALIZACIONES DE LA APLICACIÓN
           </div>

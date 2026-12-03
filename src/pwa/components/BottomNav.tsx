@@ -16,7 +16,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onSelectTab })
         onClick={() => onSelectTab('collection')}
       >
         <Flower2 size={22} />
-        <span>Orquídeas</span>
+        <span>Plantas</span>
       </button>
 
       <button

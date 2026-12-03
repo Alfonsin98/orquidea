@@ -1,15 +1,30 @@
 import React, { useState } from 'react';
 import { Droplet, Sun, Moon, ThermometerSnowflake, Layers, Flower2 } from 'lucide-react';
 import { ORCHID_CATALOG, SUBSTRATE_RETENTION_FACTOR } from '../../data/orchidCatalog';
-import { OrchidGenus } from '../../types/orchid';
+import { OrchidGenus, PlantCategory } from '../../types/orchid';
 
 const GENERA_KEYS = Object.keys(ORCHID_CATALOG) as OrchidGenus[];
+const CATEGORIES: ('Todas' | PlantCategory)[] = [
+  'Todas',
+  'Orquídeas',
+  'Tropicales de Interior',
+  'Suculentas y Cactus',
+  'Huerta y Aromáticas',
+  'Jardín y Flor',
+  'Helechos y Bonsái',
+];
 
 export const CatalogView: React.FC = () => {
   const [mode, setMode] = useState<'generos' | 'sustratos'>('generos');
+  const [selectedCategory, setSelectedCategory] = useState<'Todas' | PlantCategory>('Todas');
   const [selectedGenus, setSelectedGenus] = useState<OrchidGenus>('Phalaenopsis');
 
-  const profile = ORCHID_CATALOG[selectedGenus];
+  const visibleGenera = GENERA_KEYS.filter(
+    (g) => selectedCategory === 'Todas' || ORCHID_CATALOG[g].category === selectedCategory
+  );
+
+  const activeGenus = visibleGenera.includes(selectedGenus) ? selectedGenus : visibleGenera[0] || 'Phalaenopsis';
+  const profile = ORCHID_CATALOG[activeGenus];
 
   return (
     <div>
@@ -42,7 +57,7 @@ export const CatalogView: React.FC = () => {
           }}
         >
           <Flower2 size={16} />
-          <span>Géneros</span>
+          <span>Plantas ({GENERA_KEYS.length})</span>
         </button>
 
         <button
@@ -70,10 +85,37 @@ export const CatalogView: React.FC = () => {
 
       {mode === 'generos' ? (
         <div>
-          {/* Píldoras horizontales de géneros */}
+          {/* Filtro por Categoría */}
+          <div className="filters-container" style={{ marginBottom: 8 }}>
+            {CATEGORIES.map((cat) => {
+              const isActive = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: 16,
+                    border: '1px solid',
+                    borderColor: isActive ? 'var(--color-orchid)' : 'var(--color-border)',
+                    backgroundColor: isActive ? 'var(--color-orchid)' : '#FFF',
+                    color: isActive ? '#FFF' : 'var(--color-text-secondary)',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Píldoras horizontales de especies */}
           <div className="filters-container">
-            {GENERA_KEYS.map((g) => {
-              const isActive = selectedGenus === g;
+            {visibleGenera.map((g) => {
+              const isActive = activeGenus === g;
               return (
                 <button
                   key={g}

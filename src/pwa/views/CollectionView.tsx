@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Search, Plus, Sparkles, X } from 'lucide-react';
-import { Orchid, OrchidMLPrediction } from '../../types/orchid';
+import { Orchid, OrchidMLPrediction, PlantCategory } from '../../types/orchid';
+import { ORCHID_CATALOG } from '../../data/orchidCatalog';
 import { OrchidCard } from '../components/OrchidCard';
 
 interface Props {
@@ -10,7 +11,15 @@ interface Props {
   onAddNewOrchid: () => void;
 }
 
-const GENUS_FILTERS = ['todos', 'Phalaenopsis', 'Cattleya', 'Dendrobium', 'Oncidium', 'Vanda'];
+const CATEGORY_FILTERS: ('todos' | PlantCategory)[] = [
+  'todos',
+  'Orquídeas',
+  'Tropicales de Interior',
+  'Suculentas y Cactus',
+  'Huerta y Aromáticas',
+  'Jardín y Flor',
+  'Helechos y Bonsái',
+];
 
 export const CollectionView: React.FC<Props> = ({
   items,
@@ -19,17 +28,19 @@ export const CollectionView: React.FC<Props> = ({
   onAddNewOrchid,
 }) => {
   const [search, setSearch] = useState('');
-  const [selectedGenus, setSelectedGenus] = useState('todos');
+  const [selectedCategory, setSelectedCategory] = useState<'todos' | PlantCategory>('todos');
 
   const filteredItems = items.filter(({ orchid }) => {
-    const matchGenus = selectedGenus === 'todos' || orchid.genus === selectedGenus;
+    const plantCategory = ORCHID_CATALOG[orchid.genus]?.category || 'Orquídeas';
+    const matchCategory = selectedCategory === 'todos' || plantCategory === selectedCategory;
     const q = search.toLowerCase().trim();
     const matchQuery =
       !q ||
       orchid.name.toLowerCase().includes(q) ||
+      orchid.genus.toLowerCase().includes(q) ||
       orchid.speciesOrHybrid.toLowerCase().includes(q) ||
       orchid.locationName.toLowerCase().includes(q);
-    return matchGenus && matchQuery;
+    return matchCategory && matchQuery;
   });
 
   return (
@@ -72,14 +83,14 @@ export const CollectionView: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Píldoras de filtro */}
+      {/* Píldoras de filtro por Categoría Botánica */}
       <div className="filters-container">
-        {GENUS_FILTERS.map((g) => {
-          const isActive = selectedGenus === g;
+        {CATEGORY_FILTERS.map((cat) => {
+          const isActive = selectedCategory === cat;
           return (
             <button
-              key={g}
-              onClick={() => setSelectedGenus(g)}
+              key={cat}
+              onClick={() => setSelectedCategory(cat)}
               style={{
                 padding: '6px 14px',
                 borderRadius: 20,
@@ -93,7 +104,7 @@ export const CollectionView: React.FC<Props> = ({
                 cursor: 'pointer',
               }}
             >
-              {g === 'todos' ? 'Todas' : g}
+              {cat === 'todos' ? 'Todas' : cat}
             </button>
           );
         })}

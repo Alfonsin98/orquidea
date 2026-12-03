@@ -1,3 +1,11 @@
+export type PlantCategory =
+  | 'Orquídeas'
+  | 'Tropicales de Interior'
+  | 'Suculentas y Cactus'
+  | 'Huerta y Aromáticas'
+  | 'Jardín y Flor'
+  | 'Helechos y Bonsái';
+
 export type OrchidGenus =
   | 'Phalaenopsis'
   | 'Cattleya'
@@ -6,7 +14,23 @@ export type OrchidGenus =
   | 'Vanda'
   | 'Miltoniopsis'
   | 'Paphiopedilum'
-  | 'Cymbidium';
+  | 'Cymbidium'
+  | 'Monstera'
+  | 'Potos / Philodendron'
+  | 'Ficus'
+  | 'Calathea / Maranta'
+  | 'Anthurium / Spathiphyllum'
+  | 'Suculenta (Echeveria/Aloe)'
+  | 'Cactus'
+  | 'Sansevieria / Zamioculcas'
+  | 'Aromática (Albahaca/Menta)'
+  | 'Romero / Lavanda'
+  | 'Hortaliza (Tomate/Ají)'
+  | 'Helecho'
+  | 'Rosa / Rosal'
+  | 'Hortensia / Gardenia'
+  | 'Geranio / Petunia'
+  | 'Bonsái';
 
 export type SubstrateType =
   | 'corteza_pino'
@@ -14,7 +38,11 @@ export type SubstrateType =
   | 'mixto_corteza_musgo'
   | 'arcilla_expandida'
   | 'montada_corcho'
-  | 'piedra_volcanica';
+  | 'piedra_volcanica'
+  | 'tierra_universal'
+  | 'sustrato_cactus'
+  | 'fibra_coco_perlita'
+  | 'humus_compost';
 
 export type LightLevel =
   | 'sombra_baja'

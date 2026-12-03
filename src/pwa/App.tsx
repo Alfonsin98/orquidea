@@ -22,6 +22,7 @@ import {
 } from '../db/indexedDb';
 import { computeGlobalMLStats, predictOrchidNeeds } from '../ml/adaptiveEngine';
 import { AdaptiveTip, CareLog, GlobalMLCollectionStats, Orchid, OrchidMLPrediction, TipFeedbackValue } from '../types/orchid';
+import { applyAppTheme, getStoredTheme } from '../constants/appConfig';
 import '../styles/pwa.css';
 
 export const App: React.FC = () => {
@@ -117,6 +118,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     let isMounted = true;
+    applyAppTheme(getStoredTheme());
     const init = async () => {
       await ensurePersistentStorage();
       if (isMounted) {
@@ -249,7 +251,7 @@ export const App: React.FC = () => {
             onClick={() => setCurrentTab('collection')}
           >
             <Flower2 size={17} />
-            <span>Orquídeas</span>
+            <span>Plantas</span>
           </button>
           <button
             className={`desktop-nav-btn ${currentTab === 'insights' ? 'active' : ''}`}
@@ -284,7 +286,7 @@ export const App: React.FC = () => {
             }}
           >
             <Plus size={16} />
-            <span>Nueva Orquídea</span>
+            <span>Nueva Planta</span>
           </button>
         </div>
       </header>
