@@ -382,7 +382,14 @@ export const App: React.FC = () => {
               />
             )}
 
-            {currentTab === 'catalog' && <CatalogView />}
+            {currentTab === 'catalog' && (
+              <CatalogView
+                onSaveScannedPlant={async (plant) => {
+                  await handleSaveOrchid(plant);
+                  setCurrentTab('collection');
+                }}
+              />
+            )}
 
             {currentTab === 'settings' && (
               <SettingsView onDataChanged={loadAllData} showToast={showToast} />

@@ -1,14 +1,52 @@
 /**
  * Configuración centralizada de versión, tema visual y preferencias locales de la PWA.
  */
-export const APP_VERSION = 'v7';
-export const APP_VERSION_LABEL = 'OrquiML v7 (Multi-Planta + Temas Vibrantes)';
+export const APP_VERSION = 'v8';
+export const APP_VERSION_LABEL = 'OrquiML v8 (Escáner IA Pro + Multi-Planta)';
 
 export type PhotoQualityPreset = 'hd' | 'standard';
 export type AppThemeKey = 'morado_rosa' | 'celeste_lila' | 'botanico';
 
 const PHOTO_QUALITY_STORAGE_KEY = 'orquiml_photo_quality';
 const THEME_STORAGE_KEY = 'orquiml_theme';
+const GEMINI_KEY_STORAGE = 'orquiml_gemini_api_key';
+const PLANTNET_KEY_STORAGE = 'orquiml_plantnet_api_key';
+
+export function getGeminiApiKey(): string {
+  try {
+    return localStorage.getItem(GEMINI_KEY_STORAGE)?.trim() || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setGeminiApiKey(key: string): void {
+  try {
+    const trimmed = key.trim();
+    if (trimmed) localStorage.setItem(GEMINI_KEY_STORAGE, trimmed);
+    else localStorage.removeItem(GEMINI_KEY_STORAGE);
+  } catch {
+    // ignorar
+  }
+}
+
+export function getPlantNetApiKey(): string {
+  try {
+    return localStorage.getItem(PLANTNET_KEY_STORAGE)?.trim() || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setPlantNetApiKey(key: string): void {
+  try {
+    const trimmed = key.trim();
+    if (trimmed) localStorage.setItem(PLANTNET_KEY_STORAGE, trimmed);
+    else localStorage.removeItem(PLANTNET_KEY_STORAGE);
+  } catch {
+    // ignorar
+  }
+}
 
 export const THEME_OPTIONS: {
   key: AppThemeKey;

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { Droplet, Sun, Moon, ThermometerSnowflake, Layers, Flower2 } from 'lucide-react';
-import { ORCHID_CATALOG, SUBSTRATE_RETENTION_FACTOR } from '../../data/orchidCatalog';
-import { OrchidGenus, PlantCategory } from '../../types/orchid';
+import React, { useRef, useState } from 'react';
+import { Droplet, Sun, Moon, ThermometerSnowflake, Layers, Flower2, Sparkles, Camera, Image as ImageIcon, Plus } from 'lucide-react';
+import { LIGHT_LABELS, ORCHID_CATALOG, SUBSTRATE_RETENTION_FACTOR } from '../../data/orchidCatalog';
+import { Orchid, OrchidGenus, PlantCategory } from '../../types/orchid';
+import { identifyPlantFromPhoto, PlantIdentificationResult } from '../../ml/plantIdentifier';
 
 const GENERA_KEYS = Object.keys(ORCHID_CATALOG) as OrchidGenus[];
 const CATEGORIES: ('Todas' | PlantCategory)[] = [
@@ -14,10 +15,63 @@ const CATEGORIES: ('Todas' | PlantCategory)[] = [
   'Helechos y Bonsái',
 ];
 
-export const CatalogView: React.FC = () => {
+interface CatalogProps {
+  onSaveScannedPlant?: (orchid: Orchid) => void;
+}
+
+export const CatalogView: React.FC<CatalogProps> = ({ onSaveScannedPlant }) => {
   const [mode, setMode] = useState<'generos' | 'sustratos'>('generos');
   const [selectedCategory, setSelectedCategory] = useState<'Todas' | PlantCategory>('Todas');
   const [selectedGenus, setSelectedGenus] = useState<OrchidGenus>('Phalaenopsis');
+
+  const scanCameraRef = useRef<HTMLInputElement>(null);
+  const scanGalleryRef = useRef<HTMLInputElement>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanResult, setScanResult] = useState<{ result: PlantIdentificationResult; photoUri: string } | null>(null);
+
+  const handleQuickScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setScanning(true);
+      const { result, hdPreviewDataUrl } = await identifyPlantFromPhoto(file);
+      setScanResult({ result, photoUri: hdPreviewDataUrl });
+      setSelectedCategory('Todas');
+      setSelectedGenus(result.matchedCatalogGenus);
+    } catch (err: any) {
+      alert(`Error al escanear planta: ${err.message}`);
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handleAddScannedToCollection = () => {
+    if (!scanResult || !onSaveScannedPlant) return;
+    const r = scanResult.result;
+    const newPlant: Orchid = {
+      id: `orchid_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      name: r.commonName,
+      genus: r.matchedCatalogGenus,
+      speciesOrHybrid: r.scientificName,
+      acquiredAt: new Date().toISOString(),
+      lastRepottedAt: new Date().toISOString(),
+      substrate: r.recommendedSubstrate,
+      potTransparent: ORCHID_CATALOG[r.matchedCatalogGenus]?.category === 'Orquídeas',
+      potSizeCm: 14,
+      locationName: 'Interior luminoso',
+      defaultLight: r.recommendedLight,
+      defaultVentilation: r.recommendedVentilation,
+      baselineTempDayC: r.idealTempDayC,
+      baselineTempNightC: r.idealTempNightC,
+      baselineHumidityPct: r.idealHumidityPct,
+      currentStage: r.currentStage,
+      coverPhotoUri: scanResult.photoUri,
+      notes: `${r.careSummary}\n\nCuidados clave:\n${r.expertTips.map((t) => `• ${t}`).join('\n')}`,
+      isDemo: false,
+      createdAt: new Date().toISOString(),
+    };
+    onSaveScannedPlant(newPlant);
+  };
 
   const visibleGenera = GENERA_KEYS.filter(
     (g) => selectedCategory === 'Todas' || ORCHID_CATALOG[g].category === selectedCategory
@@ -28,6 +82,103 @@ export const CatalogView: React.FC = () => {
 
   return (
     <div>
+      {/* Escáner Rápido con IA */}
+      <div className="card" style={{ backgroundColor: 'var(--color-surface-alt)', borderColor: 'var(--color-border)', marginBottom: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 800, fontSize: 14, color: 'var(--color-primary-dark)' }}>
+            <Sparkles size={17} color="var(--color-orchid)" />
+            <span>Escáner Rápido de Plantas con IA</span>
+          </div>
+          <span className="badge badge-orchid">Vivero / Hogar</span>
+        </div>
+        <p style={{ fontSize: 12, color: 'var(--color-text-secondary)', margin: '0 0 10px 0', lineHeight: '17px' }}>
+          Toma o sube la foto de cualquier planta para saber qué especie es y qué cuidados necesita al instante.
+        </p>
+
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => scanCameraRef.current?.click()}
+            disabled={scanning}
+            className="btn-primary"
+            style={{ flex: 1, padding: '9px 12px', fontSize: 12.5, borderRadius: 10 }}
+          >
+            <Camera size={15} />
+            <span>{scanning ? 'Analizando...' : 'Escanear con Cámara'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => scanGalleryRef.current?.click()}
+            disabled={scanning}
+            style={{
+              flex: 1,
+              padding: '9px 12px',
+              borderRadius: 10,
+              border: '1px solid var(--color-primary)',
+              backgroundColor: '#FFF',
+              color: 'var(--color-primary-dark)',
+              fontSize: 12.5,
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              cursor: 'pointer',
+            }}
+          >
+            <ImageIcon size={15} />
+            <span>Subir Foto</span>
+          </button>
+        </div>
+        <input ref={scanCameraRef} type="file" accept="image/*" capture="environment" onChange={handleQuickScan} style={{ display: 'none' }} />
+        <input ref={scanGalleryRef} type="file" accept="image/*" onChange={handleQuickScan} style={{ display: 'none' }} />
+
+        {scanResult && (
+          <div style={{ marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: '#FFF', border: '1px solid var(--color-border)' }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 8 }}>
+              <img
+                src={scanResult.photoUri}
+                alt={scanResult.result.commonName}
+                style={{ width: 64, height: 64, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+              />
+              <div style={{ flex: 1 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <strong style={{ fontSize: 14, color: 'var(--color-text)' }}>{scanResult.result.commonName}</strong>
+                  <span className="badge badge-primary">{scanResult.result.confidencePct}%</span>
+                </div>
+                <div style={{ fontSize: 12, fontStyle: 'italic', color: 'var(--color-text-secondary)' }}>
+                  {scanResult.result.scientificName}
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--color-primary-dark)', marginTop: 2 }}>
+                  Riego c/ <strong>{scanResult.result.baseWaterDays} días</strong> • Luz: <strong>{LIGHT_LABELS[scanResult.result.recommendedLight]?.label}</strong>
+                </div>
+              </div>
+            </div>
+
+            <p style={{ fontSize: 12.5, color: 'var(--color-text)', margin: '0 0 8px 0', lineHeight: '17px' }}>
+              {scanResult.result.careSummary}
+            </p>
+            <div style={{ fontSize: 11.5, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
+              <strong>Sustrato sugerido:</strong> {SUBSTRATE_RETENTION_FACTOR[scanResult.result.recommendedSubstrate]?.label} •{' '}
+              <strong>Temp ideal:</strong> {scanResult.result.idealTempNightC}–{scanResult.result.idealTempDayC}°C •{' '}
+              <strong>HR:</strong> {scanResult.result.idealHumidityPct}%
+            </div>
+
+            {onSaveScannedPlant && (
+              <button
+                type="button"
+                onClick={handleAddScannedToCollection}
+                className="btn-primary"
+                style={{ width: '100%', padding: '9px 12px', fontSize: 12.5, borderRadius: 10 }}
+              >
+                <Plus size={15} />
+                <span>Guardar en Mi Colección con Estos Cuidados</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Switch superior */}
       <div
         style={{

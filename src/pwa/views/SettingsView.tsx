@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Upload, RefreshCw, ShieldCheck, Share, Smartphone, Check, Camera, Palette } from 'lucide-react';
+import { Download, Upload, RefreshCw, ShieldCheck, Share, Smartphone, Check, Camera, Palette, Sparkles, KeyRound } from 'lucide-react';
 import {
   exportDatabaseBackup,
   getStorageUsageInfo,
@@ -10,10 +10,14 @@ import {
   APP_VERSION_LABEL,
   AppThemeKey,
   applyAppTheme,
+  getGeminiApiKey,
   getPhotoQualityPreset,
+  getPlantNetApiKey,
   getStoredTheme,
   PhotoQualityPreset,
+  setGeminiApiKey,
   setPhotoQualityPreset,
+  setPlantNetApiKey,
   THEME_OPTIONS,
 } from '../../constants/appConfig';
 
@@ -28,6 +32,14 @@ export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
   const [storageInfo, setStorageInfo] = useState<{ usedMB: number; quotaMB: number | null; persisted: boolean } | null>(null);
   const [photoQuality, setPhotoQuality] = useState<PhotoQualityPreset>(() => getPhotoQualityPreset());
   const [activeTheme, setActiveTheme] = useState<AppThemeKey>(() => getStoredTheme());
+  const [geminiKey, setGeminiKeyState] = useState(() => getGeminiApiKey());
+  const [plantNetKey, setPlantNetKeyState] = useState(() => getPlantNetApiKey());
+
+  const handleSaveAiKeys = () => {
+    setGeminiApiKey(geminiKey);
+    setPlantNetApiKey(plantNetKey);
+    showToast('¡Claves de IA guardadas localmente en tu dispositivo!');
+  };
 
   useEffect(() => {
     getStorageUsageInfo().then(setStorageInfo);
@@ -160,6 +172,59 @@ export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
                 );
               })}
             </div>
+          </div>
+
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', letterSpacing: '0.8px', margin: '0 0 8px 4px' }}>
+            ESCÁNER IA DE PLANTAS POR FOTO (OPCIONAL / GRATIS)
+          </div>
+          <div className="card" style={{ marginBottom: 14, borderColor: '#E5CEF6', backgroundColor: '#FDF9FF' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+              <Sparkles size={18} color="var(--color-primary)" />
+              <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--color-primary-dark)' }}>
+                Reconocimiento Automático Pro (Gemini / PlantNet)
+              </span>
+            </div>
+            <p style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: '17px', margin: '0 0 10px 0' }}>
+              Pega una clave gratuita para que al subir una foto la IA reconozca la especie exacta y rellene todos sus cuidados. Se guarda solo en tu iPhone.
+            </p>
+
+            <div className="form-group" style={{ marginBottom: 8 }}>
+              <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <KeyRound size={12} />
+                <span>Google Gemini API Key (Recomendada - Gratis en aistudio.google.com)</span>
+              </label>
+              <input
+                type="password"
+                className="form-input"
+                placeholder="AIza..."
+                value={geminiKey}
+                onChange={(e) => setGeminiKeyState(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group" style={{ marginBottom: 10 }}>
+              <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <KeyRound size={12} />
+                <span>PlantNet API Key (Alternativa - Gratis en my.plantnet.org)</span>
+              </label>
+              <input
+                type="password"
+                className="form-input"
+                placeholder="2b10..."
+                value={plantNetKey}
+                onChange={(e) => setPlantNetKeyState(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveAiKeys}
+              className="btn-primary"
+              style={{ width: '100%', padding: '9px 12px', fontSize: 12.5, borderRadius: 10 }}
+            >
+              <Check size={15} />
+              <span>Guardar Claves de IA en el Dispositivo</span>
+            </button>
           </div>
 
           <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', letterSpacing: '0.8px', margin: '0 0 8px 4px' }}>

@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { X, Camera, Save } from 'lucide-react';
+import { X, Camera, Save, Sparkles, Image as ImageIcon, CheckCircle2 } from 'lucide-react';
 import { GrowthStage, LightLevel, Orchid, OrchidGenus, PlantCategory, SubstrateType, VentilationLevel } from '../../types/orchid';
 import { GROWTH_STAGE_LABELS, LIGHT_LABELS, ORCHID_CATALOG, SUBSTRATE_RETENTION_FACTOR } from '../../data/orchidCatalog';
-import { optimizeImageForWeb } from '../../ml/photoVisionWeb';
+import { identifyPlantFromPhoto, PlantIdentificationResult } from '../../ml/plantIdentifier';
 
 interface Props {
   initialOrchid?: Orchid | null;
@@ -33,7 +33,8 @@ const STAGES: GrowthStage[] = [
 ];
 
 export const NewOrchidModal: React.FC<Props> = ({ initialOrchid, onClose, onSave }) => {
-  const fileRef = useRef<HTMLInputElement>(null);
+  const fileCameraRef = useRef<HTMLInputElement>(null);
+  const fileGalleryRef = useRef<HTMLInputElement>(null);
 
   const [name, setName] = useState(initialOrchid?.name || '');
   const [genus, setGenus] = useState<OrchidGenus>(initialOrchid?.genus || 'Phalaenopsis');
@@ -52,24 +53,48 @@ export const NewOrchidModal: React.FC<Props> = ({ initialOrchid, onClose, onSave
   const [notes, setNotes] = useState(initialOrchid?.notes || '');
 
   const [optimizingPhoto, setOptimizingPhoto] = useState(false);
+  const [aiResult, setAiResult] = useState<PlantIdentificationResult | null>(null);
+
+  const applyIdentificationToForm = (res: PlantIdentificationResult, overrideGenus?: OrchidGenus) => {
+    const targetGenus = overrideGenus || res.matchedCatalogGenus;
+    const profile = ORCHID_CATALOG[targetGenus];
+    setGenus(targetGenus);
+    if (!initialOrchid) {
+      setName(overrideGenus ? profile.commonName.split('/')[0].trim() : res.commonName);
+      setSpeciesOrHybrid(overrideGenus ? targetGenus : res.scientificName);
+    }
+    setSubstrate(overrideGenus ? profile.preferredSubstrates[0] : res.recommendedSubstrate);
+    setDefaultLight(overrideGenus ? profile.preferredLight[0] : res.recommendedLight);
+    setCurrentStage(res.currentStage);
+    setTempDay((overrideGenus ? Math.round((profile.idealTempDayRangeC[0] + profile.idealTempDayRangeC[1]) / 2) : res.idealTempDayC).toString());
+    setTempNight((overrideGenus ? Math.round((profile.idealTempNightRangeC[0] + profile.idealTempNightRangeC[1]) / 2) : res.idealTempNightC).toString());
+    setHumidity((overrideGenus ? Math.round((profile.idealHumidityRangePct[0] + profile.idealHumidityRangePct[1]) / 2) : res.idealHumidityPct).toString());
+
+    const tipsText = (overrideGenus ? profile.expertTips : res.expertTips)
+      .map((t) => `• ${t}`)
+      .join('\n');
+    const summaryText = overrideGenus ? profile.velamenNote : res.careSummary;
+    setNotes(`${summaryText}\n\nCuidados clave:\n${tipsText}`);
+  };
+
+  const handlePhotoFile = async (file: File) => {
+    try {
+      setOptimizingPhoto(true);
+      const { result, hdPreviewDataUrl } = await identifyPlantFromPhoto(file);
+      setCoverPhotoUri(hdPreviewDataUrl);
+      setAiResult(result);
+      applyIdentificationToForm(result);
+    } catch (err) {
+      console.error('Error procesando e identificando foto:', err);
+    } finally {
+      setOptimizingPhoto(false);
+    }
+  };
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      try {
-        setOptimizingPhoto(true);
-        const optimized = await optimizeImageForWeb(file, 1600, 0.88);
-        setCoverPhotoUri(optimized);
-      } catch (err) {
-        console.error('Error optimizando foto de portada:', err);
-        const reader = new FileReader();
-        reader.onload = () => {
-          setCoverPhotoUri(reader.result as string);
-        };
-        reader.readAsDataURL(file);
-      } finally {
-        setOptimizingPhoto(false);
-      }
+      await handlePhotoFile(file);
     }
   };
 
@@ -110,53 +135,161 @@ export const NewOrchidModal: React.FC<Props> = ({ initialOrchid, onClose, onSave
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-sheet modal-sheet-large" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h3>{initialOrchid ? 'Editar Orquídea' : 'Nueva Orquídea'}</h3>
+          <h3>{initialOrchid ? 'Editar Planta' : 'Nueva Planta + Escáner IA'}</h3>
           <button className="modal-close-btn" onClick={onClose}>
             <X size={20} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="modal-body">
-          {/* Foto de Portada */}
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 14 }}>
-            <div
-              onClick={() => fileRef.current?.click()}
-              style={{
-                width: 76,
-                height: 76,
-                borderRadius: 14,
-                border: '1.5px dashed var(--color-border)',
-                backgroundColor: '#FAFDFB',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                overflow: 'hidden',
-                flexShrink: 0,
-              }}
-            >
-              {optimizingPhoto ? (
-                <span style={{ fontSize: 9, color: 'var(--color-primary)', fontWeight: 600, textAlign: 'center', padding: 4 }}>
-                  Procesando HD...
-                </span>
-              ) : coverPhotoUri ? (
-                <img src={coverPhotoUri} alt="Portada" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              ) : (
-                <>
-                  <Camera size={22} color="var(--color-primary)" />
-                  <span style={{ fontSize: 9, color: 'var(--color-primary-dark)', fontWeight: 600, marginTop: 2 }}>Foto</span>
-                </>
-              )}
-            </div>
-            <input ref={fileRef} type="file" accept="image/*" onChange={handlePhotoSelect} style={{ display: 'none' }} />
+          {/* Escáner IA & Foto de Portada */}
+          <div className="card" style={{ backgroundColor: 'var(--color-surface-alt)', borderColor: 'var(--color-border)', marginBottom: 14 }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+              <div
+                onClick={() => fileGalleryRef.current?.click()}
+                style={{
+                  width: 78,
+                  height: 78,
+                  borderRadius: 14,
+                  border: '1.5px dashed var(--color-primary)',
+                  backgroundColor: '#FFF',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                }}
+              >
+                {optimizingPhoto ? (
+                  <span style={{ fontSize: 9.5, color: 'var(--color-primary)', fontWeight: 700, textAlign: 'center', padding: 4 }}>
+                    Analizando IA...
+                  </span>
+                ) : coverPhotoUri ? (
+                  <img src={coverPhotoUri} alt="Portada" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                ) : (
+                  <>
+                    <Sparkles size={22} color="var(--color-primary)" />
+                    <span style={{ fontSize: 9.5, color: 'var(--color-primary-dark)', fontWeight: 700, marginTop: 2 }}>Foto IA</span>
+                  </>
+                )}
+              </div>
 
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 700 }}>Foto de Portada</div>
-              <div style={{ fontSize: 11.5, color: 'var(--color-text-secondary)', marginTop: 2 }}>
-                Toca el recuadro para tomar una foto o elegirla de tu galería.
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--color-primary-dark)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Sparkles size={15} />
+                  <span>Identificar Planta con Foto</span>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--color-text-secondary)', marginTop: 2, marginBottom: 8 }}>
+                  Sube una foto y la IA detectará la especie y rellenará sus cuidados automáticamente.
+                </div>
+
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    onClick={() => fileCameraRef.current?.click()}
+                    disabled={optimizingPhoto}
+                    style={{
+                      flex: 1,
+                      padding: '7px 8px',
+                      borderRadius: 10,
+                      border: 'none',
+                      background: 'var(--btn-gradient, var(--color-primary))',
+                      color: '#FFF',
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 4,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Camera size={14} />
+                    <span>Cámara</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileGalleryRef.current?.click()}
+                    disabled={optimizingPhoto}
+                    style={{
+                      flex: 1,
+                      padding: '7px 8px',
+                      borderRadius: 10,
+                      border: '1px solid var(--color-primary)',
+                      backgroundColor: '#FFF',
+                      color: 'var(--color-primary-dark)',
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 4,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <ImageIcon size={14} />
+                    <span>Galería</span>
+                  </button>
+                </div>
               </div>
             </div>
+
+            <input ref={fileCameraRef} type="file" accept="image/*" capture="environment" onChange={handlePhotoSelect} style={{ display: 'none' }} />
+            <input ref={fileGalleryRef} type="file" accept="image/*" onChange={handlePhotoSelect} style={{ display: 'none' }} />
+
+            {/* Resultado de Identificación IA */}
+            {aiResult && (
+              <div style={{ marginTop: 10, padding: 10, borderRadius: 12, backgroundColor: '#FFF', border: '1px solid var(--color-border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 6 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--color-primary-dark)' }}>
+                    <CheckCircle2 size={15} color="var(--color-success)" />
+                    {aiResult.engineUsed === 'gemini'
+                      ? 'Identificada con Gemini Vision'
+                      : aiResult.engineUsed === 'plantnet'
+                      ? 'Identificada con PlantNet'
+                      : 'Sugerencia Visual Offline'}
+                  </span>
+                  <span className="badge badge-primary">{aiResult.confidencePct}% conf.</span>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--color-text)', marginBottom: 4 }}>
+                  <strong>{aiResult.commonName}</strong> (<em>{aiResult.scientificName}</em>) • Riego base cada <strong>{aiResult.baseWaterDays} días</strong>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--color-text-secondary)', lineHeight: '16px' }}>
+                  {aiResult.visualHealthNote}
+                </div>
+
+                {aiResult.offlineCandidates && aiResult.offlineCandidates.length > 0 && (
+                  <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--color-divider)' }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', marginBottom: 4 }}>
+                      Candidatos locales (toca para rellenar cuidados):
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {aiResult.offlineCandidates.map((cand) => (
+                        <button
+                          key={cand}
+                          type="button"
+                          onClick={() => applyIdentificationToForm(aiResult, cand)}
+                          style={{
+                            padding: '4px 9px',
+                            borderRadius: 8,
+                            border: '1px solid var(--color-primary)',
+                            backgroundColor: genus === cand ? 'var(--color-primary)' : '#FFF',
+                            color: genus === cand ? '#FFF' : 'var(--color-primary-dark)',
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {cand}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Nombre y Especie en fila de 2 columnas */}
