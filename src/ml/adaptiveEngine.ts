@@ -10,7 +10,16 @@ import {
   OrchidMLPrediction,
   TipFeedbackRecord,
 } from '../types/orchid';
-import { clamp, dotProduct, solveBayesianRidge } from './mathUtils';
+import {
+  clamp,
+  computeLinearTrendSlope,
+  computeZScoreAnomaly,
+  dotProduct,
+  predictiveStdForPoint,
+  solveBayesianRidge,
+  solveBayesianRidgeWithUncertainty,
+  weightedEuclideanSimilarity,
+} from './mathUtils';
 
 /**
  * Normaliza las variables microclimáticas y de manejo en un vector numérico
@@ -359,14 +368,91 @@ export function evaluateBloomOptimization(
 }
 
 /**
+ * Calcula similitud k-NN ponderada entre una orquídea y otras de la colección
+ * para Transfer Learning cuando la planta aún tiene pocos registros propios.
+ */
+function computeTransferLearningSamples(
+  targetOrchid: Orchid,
+  allOrchids: Orchid[],
+  allCollectionLogs: CareLog[],
+  feedbackList: TipFeedbackRecord[]
+): {
+  X: number[][];
+  y: number[];
+  weights: number[];
+  bestMatchName: string | null;
+  bestSimilarityPct: number;
+} {
+  const X: number[][] = [];
+  const y: number[] = [];
+  const weights: number[] = [];
+  let bestMatchName: string | null = null;
+  let bestSim = 0;
+
+  if (!allOrchids || allOrchids.length <= 1) {
+    return { X, y, weights, bestMatchName, bestSimilarityPct: 0 };
+  }
+
+  const targetVec = [
+    ORCHID_CATALOG[targetOrchid.genus]?.baseWaterDays / 10 || 0.8,
+    SUBSTRATE_RETENTION_FACTOR[targetOrchid.substrate]?.factor ?? 1.0,
+    clamp(targetOrchid.potSizeCm / 12, 0.5, 2.0),
+    targetOrchid.baselineTempDayC / 25,
+    targetOrchid.baselineHumidityPct / 100,
+    LIGHT_LABELS[targetOrchid.defaultLight]?.intensityScore ?? 0.65,
+  ];
+  const featureWeights = [1.4, 2.0, 1.0, 1.1, 1.1, 0.9];
+
+  for (const peer of allOrchids) {
+    if (peer.id === targetOrchid.id) continue;
+    const peerVec = [
+      ORCHID_CATALOG[peer.genus]?.baseWaterDays / 10 || 0.8,
+      SUBSTRATE_RETENTION_FACTOR[peer.substrate]?.factor ?? 1.0,
+      clamp(peer.potSizeCm / 12, 0.5, 2.0),
+      peer.baselineTempDayC / 25,
+      peer.baselineHumidityPct / 100,
+      LIGHT_LABELS[peer.defaultLight]?.intensityScore ?? 0.65,
+    ];
+
+    const sim = weightedEuclideanSimilarity(targetVec, peerVec, featureWeights);
+    if (sim < 0.42) continue;
+
+    const peerLogs = allCollectionLogs.filter((l) => l.orchidId === peer.id);
+    const peerData = buildWaterTrainingData(peer, peerLogs, feedbackList);
+    if (peerData.X.length === 0) continue;
+
+    if (sim > bestSim) {
+      bestSim = sim;
+      bestMatchName = peer.name;
+    }
+
+    for (let i = 0; i < peerData.X.length; i++) {
+      X.push(peerData.X[i]);
+      y.push(peerData.y[i]);
+      // Atenuar peso de transferencia respecto a datos propios de la planta
+      weights.push(peerData.weights[i] * sim * 0.48);
+    }
+  }
+
+  return {
+    X,
+    y,
+    weights,
+    bestMatchName,
+    bestSimilarityPct: Math.round(bestSim * 100),
+  };
+}
+
+/**
  * Motor central de predicción individual: calcula intervalos de riego, fertilización,
- * salud, atribución de variables y tips explicables adaptados a la base de datos local.
+ * incertidumbre Bayesiana (± días), transfer learning k-NN, tendencias OLS y anomalías Z-score.
  */
 export function predictOrchidNeeds(
   orchid: Orchid,
   orchidLogs: CareLog[],
   allCollectionLogs: CareLog[],
-  feedbackList: TipFeedbackRecord[]
+  feedbackList: TipFeedbackRecord[],
+  allOrchids: Orchid[] = []
 ): OrchidMLPrediction {
   const genusProfile = ORCHID_CATALOG[orchid.genus] ?? ORCHID_CATALOG.Phalaenopsis;
   const sortedLogs = [...orchidLogs].sort(
@@ -374,20 +460,36 @@ export function predictOrchidNeeds(
   );
   const latestLog = sortedLogs[0];
 
-  // 1. Extraer datos de entrenamiento de riego desde SQLite
-  const trainingData = buildWaterTrainingData(orchid, sortedLogs, feedbackList);
-  const localSamplesUsed = trainingData.X.length;
+  // 1. Extraer datos propios y combinar con Transfer Learning k-NN si la planta tiene pocos registros
+  const ownData = buildWaterTrainingData(orchid, sortedLogs, feedbackList);
+  const localSamplesUsed = ownData.X.length;
+
+  let transferSourceName: string | null = null;
+  let transferSimilarityPct = 0;
+  const combinedX = [...ownData.X];
+  const combinedY = [...ownData.y];
+  const combinedWeights = [...ownData.weights];
+
+  if (localSamplesUsed < 4 && allOrchids.length > 1) {
+    const transfer = computeTransferLearningSamples(orchid, allOrchids, allCollectionLogs, feedbackList);
+    if (transfer.X.length > 0) {
+      combinedX.push(...transfer.X);
+      combinedY.push(...transfer.y);
+      combinedWeights.push(...transfer.weights);
+      transferSourceName = transfer.bestMatchName;
+      transferSimilarityPct = transfer.bestSimilarityPct;
+    }
+  }
 
   // Prior botánico
   const priorBeta = [...WATER_PRIOR_BETA];
   priorBeta[1] = genusProfile.baseWaterDays / 8.0;
 
-  // Ajuste Bayesiano Ridge: lambda = 4.0 regulariza hacia el prior botánico
-  // A mayor número de muestras locales, el modelo se personaliza gradualmente
-  const learnedBeta = solveBayesianRidge(
-    trainingData.X,
-    trainingData.y,
-    trainingData.weights,
+  // Ajuste Bayesiano Ridge con matriz de covarianza posterior e incertidumbre (± días)
+  const { beta: learnedBeta, covMatrix, residualStd } = solveBayesianRidgeWithUncertainty(
+    combinedX,
+    combinedY,
+    combinedWeights,
     4.0,
     priorBeta
   );
@@ -400,6 +502,9 @@ export function predictOrchidNeeds(
   );
 
   const rawPredictedWaterDays = dotProduct(learnedBeta, currentFeatures);
+  const waterIntervalUncertaintyDays = Number(
+    predictiveStdForPoint(currentFeatures, covMatrix, residualStd).toFixed(1)
+  );
   const substrateFactor = SUBSTRATE_RETENTION_FACTOR[orchid.substrate]?.factor ?? 1.0;
   const botanicalPriorWaterDays = Math.round(genusProfile.baseWaterDays * substrateFactor);
   const predictedWaterIntervalDays = Math.round(
@@ -450,8 +555,19 @@ export function predictOrchidNeeds(
   const daysUntilNextWatering = predictedWaterIntervalDays - daysSinceLastWatering;
   const nextWaterDate = new Date(lastWaterDate.getTime() + predictedWaterIntervalDays * 24 * 60 * 60 * 1000);
 
-  // 2. Predicción de Abonado / Fertilización
-  const predictedFertilizeIntervalDays = Math.round(genusProfile.baseFertilizeDays * 1.0);
+  // 2. Predicción Adaptativa de Abonado / Fertilización (acoplada al ritmo de riego y etapa)
+  const stageFertMultiplier =
+    orchid.currentStage === 'reposo'
+      ? 2.2
+      : orchid.currentStage === 'recuperacion'
+      ? 1.5
+      : orchid.currentStage === 'vara_floral' || orchid.currentStage === 'enraizamiento'
+      ? 0.85
+      : 1.0;
+  const waterCycleCoupledDays = Math.max(7, predictedWaterIntervalDays * 2);
+  const predictedFertilizeIntervalDays = Math.round(
+    clamp((genusProfile.baseFertilizeDays * 0.55 + waterCycleCoupledDays * 0.45) * stageFertMultiplier, 7, 45)
+  );
   const lastFertilizeLog = sortedLogs.find((l) => l.fertilized);
   const lastFertilizeDate = lastFertilizeLog
     ? new Date(lastFertilizeLog.recordedAt)
@@ -465,17 +581,27 @@ export function predictOrchidNeeds(
     lastFertilizeDate.getTime() + predictedFertilizeIntervalDays * 24 * 60 * 60 * 1000
   );
 
-  let recommendedFertilizer = orchid.currentStage === 'vara_floral'
-    ? 'floracion_10_30_20'
-    : orchid.currentStage === 'enraizamiento'
-    ? 'calcio_magnesio'
-    : 'equilibrado_20_20_20';
-  let recommendedFertilizerDose = orchid.currentStage === 'reposo' ? 'ninguna' : 'cuarto';
+  const latestChlorosis = latestLog?.photoMetrics?.chlorosisRatio ?? 0;
+  let recommendedFertilizer =
+    latestChlorosis >= 0.14
+      ? 'crecimiento_30_10_10'
+      : orchid.currentStage === 'vara_floral'
+      ? 'floracion_10_30_20'
+      : orchid.currentStage === 'enraizamiento'
+      ? 'calcio_magnesio'
+      : 'equilibrado_20_20_20';
+  let recommendedFertilizerDose =
+    orchid.currentStage === 'reposo'
+      ? 'ninguna'
+      : orchid.currentStage === 'recuperacion'
+      ? 'cuarto'
+      : predictedWaterIntervalDays <= 5
+      ? 'cuarto'
+      : 'media';
 
-  // 3. Índice de Salud y Tendencia
+  // 3. Índice de Salud, Tendencias OLS (Clorofila/Velamen) y Detección de Anomalías Z-Score
   let healthIndexEstimate = latestLog?.healthScore ?? 80;
   if (latestLog?.photoMetrics?.greenVigorScore) {
-    // Si hay foto analizada, se combina 50% con la auto-evaluación visual
     healthIndexEstimate = Math.round(
       healthIndexEstimate * 0.6 + latestLog.photoMetrics.greenVigorScore * 0.4
     );
@@ -485,9 +611,50 @@ export function predictOrchidNeeds(
     ? healthIndexEstimate - (previousLog.healthScore ?? healthIndexEstimate)
     : 0;
 
-  // Nivel de personalización del modelo
-  const personalWeightPct = Math.round(clamp((localSamplesUsed / (localSamplesUsed + 5)) * 100, 10, 88));
-  const confidencePct = Math.round(clamp(50 + localSamplesUsed * 6, 52, 95));
+  // Tendencia semanal OLS sobre fotos analizadas
+  const photoChronological = [...sortedLogs]
+    .filter((l) => l.photoMetrics !== null)
+    .sort((a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime());
+
+  let chlorophyllSlopePerWeek = 0;
+  let velamenSlopePerWeek = 0;
+  if (photoChronological.length >= 2) {
+    const t0 = new Date(photoChronological[0].recordedAt).getTime();
+    const msPerWeek = 1000 * 60 * 60 * 24 * 7;
+    chlorophyllSlopePerWeek = Number(
+      computeLinearTrendSlope(
+        photoChronological.map((l) => ({
+          t: (new Date(l.recordedAt).getTime() - t0) / msPerWeek,
+          y: l.photoMetrics!.greenVigorScore,
+        }))
+      ).toFixed(1)
+    );
+    velamenSlopePerWeek = Number(
+      computeLinearTrendSlope(
+        photoChronological.map((l) => ({
+          t: (new Date(l.recordedAt).getTime() - t0) / msPerWeek,
+          y: l.photoMetrics!.velamenHydrationScore,
+        }))
+      ).toFixed(1)
+    );
+  }
+
+  // Detección de anomalías Z-score en salud general
+  let anomalyAlert: string | null = null;
+  if (sortedLogs.length >= 3) {
+    const prevHealths = sortedLogs.slice(1).map((l) => l.healthScore);
+    const { zScore, mean } = computeZScoreAnomaly(prevHealths, healthIndexEstimate);
+    if (zScore <= -1.8) {
+      anomalyAlert = `Caída anómala detectada (Z=${zScore.toFixed(1)}): salud bajó a ${healthIndexEstimate} vs promedio histórico ${Math.round(mean)}. Revisa raíces y drenaje.`;
+    }
+  }
+
+  // Nivel de personalización y confianza matemática derivada de incertidumbre Bayesiana
+  const effectiveSamples = localSamplesUsed + (transferSourceName ? 1.5 : 0);
+  const personalWeightPct = Math.round(clamp((effectiveSamples / (effectiveSamples + 4.5)) * 100, 10, 92));
+  const confidencePct = Math.round(
+    clamp(94 - waterIntervalUncertaintyDays * 11 + Math.min(12, localSamplesUsed * 1.5), 48, 97)
+  );
 
   // 4. Riesgos y Floración
   const risks = evaluateHealthRisks(orchid, sortedLogs);
@@ -589,6 +756,7 @@ export function predictOrchidNeeds(
   return {
     orchidId: orchid.id,
     predictedWaterIntervalDays,
+    waterIntervalUncertaintyDays,
     botanicalPriorWaterDays,
     daysSinceLastWatering,
     daysUntilNextWatering,
@@ -601,6 +769,11 @@ export function predictOrchidNeeds(
     nextFertilizeDateISO: nextFertilizeDate.toISOString(),
     healthIndexEstimate,
     healthTrendDelta,
+    chlorophyllSlopePerWeek,
+    velamenSlopePerWeek,
+    transferLearningSourceName: transferSourceName,
+    transferLearningSimilarityPct: transferSimilarityPct,
+    anomalyAlert,
     confidencePct,
     localSamplesUsed,
     personalWeightPct,
@@ -612,7 +785,8 @@ export function predictOrchidNeeds(
 }
 
 /**
- * Agrega estadísticas globales de aprendizaje en toda la colección guardada en el teléfono.
+ * Agrega estadísticas globales de aprendizaje en toda la colección guardada en el teléfono,
+ * incluyendo Validación Cruzada Leave-One-Out (LOOCV) real y pesos Bayesianos posteriores.
  */
 export function computeGlobalMLStats(
   orchids: Orchid[],
@@ -624,18 +798,58 @@ export function computeGlobalMLStats(
   const totalPhotosAnalyzed = logs.filter((l) => l.photoMetrics !== null).length;
   const totalFeedbackSignals = feedbackList.length;
 
+  // Construir dataset global de riegos para entrenar pesos reales y ejecutar LOOCV
+  const globalX: number[][] = [];
+  const globalY: number[] = [];
+  const globalWeights: number[] = [];
+
+  for (const orchid of orchids) {
+    const oLogs = logs.filter((l) => l.orchidId === orchid.id);
+    const data = buildWaterTrainingData(orchid, oLogs, feedbackList);
+    globalX.push(...data.X);
+    globalY.push(...data.y);
+    globalWeights.push(...data.weights);
+  }
+
+  const globalModel = solveBayesianRidgeWithUncertainty(
+    globalX,
+    globalY,
+    globalWeights,
+    4.0,
+    WATER_PRIOR_BETA
+  );
+
+  // Validación cruzada Leave-One-Out (LOOCV) real para medir el MAE en días
+  let estimatedWateringErrorDays = 1.6;
+  const loocvSampleCount = globalX.length;
+  if (loocvSampleCount >= 3) {
+    let absErrSum = 0;
+    const maxEval = Math.min(loocvSampleCount, 40);
+    for (let i = 0; i < maxEval; i++) {
+      const trainX = globalX.filter((_, idx) => idx !== i);
+      const trainY = globalY.filter((_, idx) => idx !== i);
+      const trainW = globalWeights.filter((_, idx) => idx !== i);
+      const looBeta = solveBayesianRidge(trainX, trainY, trainW, 4.0, WATER_PRIOR_BETA);
+      const pred = clamp(dotProduct(looBeta, globalX[i]), 2, 28);
+      absErrSum += Math.abs(globalY[i] - pred);
+    }
+    estimatedWateringErrorDays = Number((absErrSum / maxEval).toFixed(2));
+  } else if (loocvSampleCount > 0) {
+    estimatedWateringErrorDays = Number(globalModel.residualStd.toFixed(2));
+  }
+
   let maturityLevel: GlobalMLCollectionStats['maturityLevel'] = 'Semilla Botánica';
   let maturityDescription =
     'El modelo opera con priors científicos de orquideología. Registra tus primeros riegos y fotos para empezar a calibrar pesos específicos de tu hogar.';
 
-  if (totalLogs >= 25 || totalFeedbackSignals >= 8) {
+  if (totalLogs >= 25 || totalFeedbackSignals >= 8 || loocvSampleCount >= 12) {
     maturityLevel = 'Experto Personalizado';
     maturityDescription =
-      'El modelo local se encuentra altamente calibrado con la microclimatología de tu hogar y tus respuestas fisiológicas.';
-  } else if (totalLogs >= 10 || totalFeedbackSignals >= 4) {
+      'El motor Bayesiano Ridge + Transfer Learning está altamente calibrado con la microclimatología real de tu hogar y validación cruzada continua.';
+  } else if (totalLogs >= 10 || totalFeedbackSignals >= 4 || loocvSampleCount >= 5) {
     maturityLevel = 'Modelo Calibrado';
     maturityDescription =
-      'Los intervalos de riego y alertas de estrés ya reflejan fielmente el secado de tus macetas y tipos de sustrato.';
+      'Los intervalos de riego y alertas de anomalías Z-score ya reflejan fielmente el secado real de tus macetas y sustratos.';
   } else if (totalLogs >= 3) {
     maturityLevel = 'Aprendizaje Inicial';
     maturityDescription =
@@ -643,10 +857,10 @@ export function computeGlobalMLStats(
   }
 
   const personalizationRatioPct = Math.round(
-    clamp((totalLogs * 3.5 + totalFeedbackSignals * 6), 12, 92)
+    clamp((loocvSampleCount * 6 + totalLogs * 2.5 + totalFeedbackSignals * 5), 12, 94)
   );
   const overallModelConfidencePct = Math.round(
-    clamp(58 + totalLogs * 1.4 + totalPhotosAnalyzed * 2, 60, 96)
+    clamp(88 - estimatedWateringErrorDays * 8 + totalPhotosAnalyzed * 1.2, 54, 97)
   );
 
   const bloomTriggerRankings: FeatureAttribution[] = [
@@ -683,14 +897,16 @@ export function computeGlobalMLStats(
     totalFeedbackSignals,
     overallModelConfidencePct,
     personalizationRatioPct,
-    estimatedWateringErrorDays: totalLogs > 6 ? 0.9 : 1.8,
+    estimatedWateringErrorDays,
+    loocvSampleCount,
+    meanUncertaintyDays: Number(globalModel.residualStd.toFixed(1)),
     learnedRidgeWeights: {
-      bias: 8.0,
-      genus: 1.0,
-      substrate_retention: 4.5,
-      pot_size: 2.2,
-      temp_sensitivity: -2.0,
-      humidity_sensitivity: 2.5,
+      bias: Number((globalModel.beta[0] ?? 8.0).toFixed(2)),
+      genus: Number((globalModel.beta[1] ?? 1.0).toFixed(2)),
+      substrate_retention: Number((globalModel.beta[2] ?? 4.5).toFixed(2)),
+      pot_size: Number((globalModel.beta[3] ?? 2.2).toFixed(2)),
+      temp_sensitivity: Number((globalModel.beta[4] ?? -2.0).toFixed(2)),
+      humidity_sensitivity: Number((globalModel.beta[5] ?? 2.5).toFixed(2)),
     },
     bloomTriggerRankings,
     maturityLevel,

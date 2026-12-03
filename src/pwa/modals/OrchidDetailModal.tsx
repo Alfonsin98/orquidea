@@ -761,7 +761,11 @@ export const OrchidDetailModal: React.FC<Props> = ({
                     : `Próximo riego estimado en ~${prediction.daysUntilNextWatering} días`}
                 </div>
                 <p style={{ margin: '0 0 10px 0', fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                  Intervalo proyectado: <strong>{prediction.predictedWaterIntervalDays} días</strong> (base del género: {prediction.botanicalPriorWaterDays} días).
+                  Intervalo proyectado: <strong>{prediction.predictedWaterIntervalDays} días</strong>
+                  {prediction.waterIntervalUncertaintyDays !== undefined && (
+                    <span> (±{prediction.waterIntervalUncertaintyDays} d)</span>
+                  )}{' '}
+                  • Base género: {prediction.botanicalPriorWaterDays} días • Confianza: <strong>{prediction.confidencePct}%</strong>.
                 </p>
                 <button
                   type="button"
@@ -926,6 +930,52 @@ export const OrchidDetailModal: React.FC<Props> = ({
           {/* ========================================================= */}
           {activeTab === 'ml' && (
             <div>
+              {/* Alerta de Anomalía Estadística Z-Score */}
+              {prediction.anomalyAlert && (
+                <div className="card" style={{ backgroundColor: '#FFFBEB', borderColor: '#FDE68A', marginBottom: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: 'var(--color-amber)', marginBottom: 4 }}>
+                    <AlertTriangle size={17} />
+                    <span>Anomalía Fisiológica Detectada (Z-Score)</span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--color-text)' }}>
+                    {prediction.anomalyAlert}
+                  </div>
+                </div>
+              )}
+
+              {/* Tarjeta de Telemetría ML Avanzada: Transfer Learning y Tendencias OLS */}
+              <div className="card" style={{ backgroundColor: '#FAFDFB', borderColor: '#D4E6DC', marginBottom: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <span style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--color-primary-dark)' }}>
+                    Telemetría Predictiva Local
+                  </span>
+                  <span className="badge badge-primary">Confianza {prediction.confidencePct}%</span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12 }}>
+                  <div style={{ backgroundColor: '#FFF', padding: '8px 10px', borderRadius: 10, border: '1px solid #E5EDE7' }}>
+                    <span style={{ color: 'var(--color-text-muted)', display: 'block', fontSize: 11 }}>Tendencia Clorofila:</span>
+                    <strong style={{ color: (prediction.chlorophyllSlopePerWeek ?? 0) >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
+                      {(prediction.chlorophyllSlopePerWeek ?? 0) >= 0 ? '+' : ''}
+                      {prediction.chlorophyllSlopePerWeek ?? 0} pts/sem
+                    </strong>
+                  </div>
+                  <div style={{ backgroundColor: '#FFF', padding: '8px 10px', borderRadius: 10, border: '1px solid #E5EDE7' }}>
+                    <span style={{ color: 'var(--color-text-muted)', display: 'block', fontSize: 11 }}>Tendencia Velamen:</span>
+                    <strong style={{ color: 'var(--color-water)' }}>
+                      {(prediction.velamenSlopePerWeek ?? 0) >= 0 ? '+' : ''}
+                      {prediction.velamenSlopePerWeek ?? 0} pts/sem
+                    </strong>
+                  </div>
+                </div>
+
+                {prediction.transferLearningSourceName && (
+                  <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--color-orchid-deep)', backgroundColor: '#FAF5FA', padding: '6px 10px', borderRadius: 8, border: '1px solid #EEDCEE' }}>
+                    <strong>Transfer Learning k-NN:</strong> calibrado con <em>{prediction.transferLearningSourceName}</em> ({prediction.transferLearningSimilarityPct}% similitud microclimática).
+                  </div>
+                )}
+              </div>
+
               {/* Riesgos Fisiológicos Detectados */}
               {prediction.risks.length > 0 && (
                 <div className="card" style={{ backgroundColor: '#FDF7F7', borderColor: '#F8DCDC', marginBottom: 14 }}>

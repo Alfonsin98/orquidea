@@ -223,6 +223,7 @@ export interface BloomOptimizationInsight {
 export interface OrchidMLPrediction {
   orchidId: string;
   predictedWaterIntervalDays: number;
+  waterIntervalUncertaintyDays?: number; // Desviación estándar Bayesiana (± días)
   botanicalPriorWaterDays: number;
   daysSinceLastWatering: number | null;
   daysUntilNextWatering: number;
@@ -235,6 +236,11 @@ export interface OrchidMLPrediction {
   nextFertilizeDateISO: string;
   healthIndexEstimate: number; // 0..100
   healthTrendDelta: number; // cambio reciente
+  chlorophyllSlopePerWeek?: number; // Tendencia OLS semanal en puntos de clorofila
+  velamenSlopePerWeek?: number; // Tendencia OLS semanal en hidratación del velamen
+  transferLearningSourceName?: string | null; // Orquídea similar usada para transfer learning
+  transferLearningSimilarityPct?: number; // 0..100
+  anomalyAlert?: string | null; // Alerta por Z-score anómalo
   confidencePct: number;
   localSamplesUsed: number;
   personalWeightPct: number;
@@ -251,7 +257,9 @@ export interface GlobalMLCollectionStats {
   totalFeedbackSignals: number;
   overallModelConfidencePct: number;
   personalizationRatioPct: number;
-  estimatedWateringErrorDays: number; // MAE estimado por validación leave-one-out
+  estimatedWateringErrorDays: number; // MAE real calculado por validación leave-one-out
+  loocvSampleCount?: number; // Cantidad de intervalos reales evaluados en LOOCV
+  meanUncertaintyDays?: number; // Incertidumbre promedio del posterior Bayesiano
   learnedRidgeWeights: Record<string, number>;
   bloomTriggerRankings: FeatureAttribution[];
   maturityLevel: 'Semilla Botánica' | 'Aprendizaje Inicial' | 'Modelo Calibrado' | 'Experto Personalizado';

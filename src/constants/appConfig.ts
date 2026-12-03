@@ -1,8 +1,8 @@
 /**
  * Configuración centralizada de versión y preferencias locales de la PWA.
  */
-export const APP_VERSION = 'v5';
-export const APP_VERSION_LABEL = 'OrquiML v5 (Offline Pro + Calendario + Gráficas)';
+export const APP_VERSION = 'v6';
+export const APP_VERSION_LABEL = 'OrquiML v6 (Motor ML Bayesiano + k-NN + Z-Score)';
 
 export type PhotoQualityPreset = 'hd' | 'standard';
 

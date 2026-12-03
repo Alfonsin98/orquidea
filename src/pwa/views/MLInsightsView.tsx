@@ -111,6 +111,48 @@ export const MLInsightsView: React.FC<Props> = ({ stats, activeTips, onTipFeedba
               <div style={{ fontSize: 10, color: 'var(--color-text-muted)', fontWeight: 600 }}>Feedbacks</div>
             </div>
           </div>
+
+          {/* Métricas Avanzadas: Validación Cruzada LOOCV y Pesos Bayesianos */}
+          <div
+            style={{
+              marginTop: 12,
+              padding: 12,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 12,
+              border: '1px solid #DFE8E2',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-primary-dark)' }}>
+                Validación Cruzada (LOOCV)
+              </span>
+              <span className="badge badge-primary">
+                MAE: ±{stats.estimatedWateringErrorDays} días
+              </span>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
+              Evaluado sobre <strong>{stats.loocvSampleCount || 0}</strong> intervalos reales • Incertidumbre Bayesiana media:{' '}
+              <strong>±{stats.meanUncertaintyDays ?? 1.5} d</strong>
+            </div>
+
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', marginBottom: 6 }}>
+              PESOS BAYESIANOS APRENDIDOS (β)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 11.5 }}>
+              <div style={{ backgroundColor: '#F6FAF7', padding: '5px 8px', borderRadius: 8 }}>
+                Sesgo Base: <strong>{stats.learnedRidgeWeights.bias}</strong>
+              </div>
+              <div style={{ backgroundColor: '#F6FAF7', padding: '5px 8px', borderRadius: 8 }}>
+                Sustrato: <strong>{stats.learnedRidgeWeights.substrate_retention}</strong>
+              </div>
+              <div style={{ backgroundColor: '#F6FAF7', padding: '5px 8px', borderRadius: 8 }}>
+                Temp (°C): <strong>{stats.learnedRidgeWeights.temp_sensitivity}</strong>
+              </div>
+              <div style={{ backgroundColor: '#F6FAF7', padding: '5px 8px', borderRadius: 8 }}>
+                Humedad: <strong>{stats.learnedRidgeWeights.humidity_sensitivity}</strong>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Columna Derecha: Explicabilidad y Floración */}
@@ -122,18 +164,22 @@ export const MLInsightsView: React.FC<Props> = ({ stats, activeTips, onTipFeedba
               <h4 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>¿Cómo aprende la IA en tu teléfono?</h4>
             </div>
             <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: '19px', margin: '0 0 10px 0' }}>
-              La app combina <strong>priors botánicos de referencia</strong> con una{' '}
-              <strong>regresión lineal adaptativa Bayesiana Ridge</strong> ejecutada en el chip de tu móvil:
+              La app combina <strong>priors botánicos</strong> con{' '}
+              <strong>Regresión Bayesiana Ridge con covarianza</strong>,{' '}
+              <strong>Transfer Learning k-NN</strong> y detección de anomalías <strong>Z-Score</strong> en tu dispositivo:
             </p>
             <ul style={{ paddingLeft: 18, margin: 0, fontSize: 12.5, color: 'var(--color-text)', lineHeight: '18px' }}>
               <li style={{ marginBottom: 6 }}>
-                <strong>Cada riego registrado</strong> mide la velocidad real de secado según tu tipo de sustrato y humedad ambiental.
+                <strong>Incertidumbre Bayesiana & LOOCV:</strong> calcula el margen exacto de confianza (± días) y valida su propio error real sin salir del iPhone.
               </li>
               <li style={{ marginBottom: 6 }}>
-                <strong>La cámara en el navegador</strong> segmenta el velamen (verde turgente vs plateado seco) y clorofila foliar con Canvas offscreen.
+                <strong>Transfer Learning k-NN:</strong> si agregas una planta nueva, hereda el ritmo de secado de otras orquídeas similares de tu hogar.
+              </li>
+              <li style={{ marginBottom: 6 }}>
+                <strong>Visión HSV con compensación de exposición:</strong> normaliza fotos oscuras en interior y evalúa clorofila, velamen y textura foliar.
               </li>
               <li>
-                <strong>Tus calificaciones ({'\u201C'}Exacto{'\u201D'}, {'\u201C'}Muy pronto{'\u201D'})</strong> reajustan la curva matemática para los avisos siguientes.
+                <strong>Tendencias OLS & Z-Score:</strong> detecta caídas súbitas de vigor y reajusta las dosis de abono según etapa y clorosis.
               </li>
             </ul>
           </div>

@@ -183,3 +183,178 @@ export function rgbToHsv(r255: number, g255: number, b255: number): {
   return { h, s, v };
 }
 
+/**
+ * Inversión de matriz cuadrada pequeña (d x d) mediante Gauss-Jordan con pivoteo parcial.
+ */
+export function invertMatrix(matrix: number[][]): number[][] | null {
+  const n = matrix.length;
+  if (n === 0) return [];
+  const aug: number[][] = matrix.map((row, i) => [
+    ...row,
+    ...Array.from({ length: n }, (__, j) => (i === j ? 1 : 0)),
+  ]);
+
+  for (let col = 0; col < n; col++) {
+    let pivotRow = col;
+    let maxAbs = Math.abs(aug[col][col]);
+    for (let r = col + 1; r < n; r++) {
+      const candidate = Math.abs(aug[r][col]);
+      if (candidate > maxAbs) {
+        maxAbs = candidate;
+        pivotRow = r;
+      }
+    }
+    if (maxAbs < 1e-10) return null;
+
+    if (pivotRow !== col) {
+      const tmp = aug[col];
+      aug[col] = aug[pivotRow];
+      aug[pivotRow] = tmp;
+    }
+
+    const pivotVal = aug[col][col];
+    for (let c = 0; c < 2 * n; c++) {
+      aug[col][c] /= pivotVal;
+    }
+
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const factor = aug[r][col];
+      for (let c = 0; c < 2 * n; c++) {
+        aug[r][c] -= factor * aug[col][c];
+      }
+    }
+  }
+
+  return aug.map((row) => row.slice(n));
+}
+
+/**
+ * Resuelve el posterior Bayesiano Ridge completo y retorna:
+ * - beta: pesos aprendidos
+ * - covMatrix: matriz de covarianza posterior aproximada (sigma^2 * A^-1)
+ * - residualStd: desviación estándar empírica de los residuos
+ */
+export function solveBayesianRidgeWithUncertainty(
+  X: number[][],
+  y: number[],
+  sampleWeights: number[],
+  lambda: number,
+  priorBeta: number[]
+): {
+  beta: number[];
+  covMatrix: number[][] | null;
+  residualStd: number;
+} {
+  const d = priorBeta.length;
+  if (d === 0) return { beta: [], covMatrix: null, residualStd: 1.5 };
+  if (X.length === 0 || X.length !== y.length) {
+    return { beta: [...priorBeta], covMatrix: null, residualStd: 1.6 };
+  }
+
+  const A: number[][] = Array.from({ length: d }, (_, i) =>
+    Array.from({ length: d }, (__, j) => (i === j ? lambda : 0))
+  );
+  const b: number[] = priorBeta.map((p) => lambda * p);
+
+  for (let n = 0; n < X.length; n++) {
+    const row = X[n];
+    const w = Math.max(0.01, sampleWeights[n] ?? 1);
+    const target = y[n];
+    for (let i = 0; i < d; i++) {
+      const wXi = w * (row[i] ?? 0);
+      b[i] += wXi * target;
+      for (let j = 0; j < d; j++) {
+        A[i][j] += wXi * (row[j] ?? 0);
+      }
+    }
+  }
+
+  const beta = gaussianEliminationSolve(A, b, priorBeta);
+
+  // Calcular varianza residual ponderada (con piso Bayesiano para evitar sobreconfianza en muestras pequeñas)
+  let sqErrSum = 0;
+  let wTotal = 0;
+  for (let n = 0; n < X.length; n++) {
+    const pred = dotProduct(beta, X[n]);
+    const err = y[n] - pred;
+    const w = Math.max(0.01, sampleWeights[n] ?? 1);
+    sqErrSum += w * err * err;
+    wTotal += w;
+  }
+  const empiricalVar = (sqErrSum + 2.2) / (wTotal + 2.0);
+  const residualStd = Math.sqrt(clamp(empiricalVar, 0.25, 9.0));
+
+  const aInv = invertMatrix(A);
+  const covMatrix = aInv
+    ? aInv.map((row) => row.map((val) => val * empiricalVar))
+    : null;
+
+  return { beta, covMatrix, residualStd };
+}
+
+/**
+ * Calcula la desviación estándar predictiva (incertidumbre ± días) para un vector x.
+ */
+export function predictiveStdForPoint(
+  x: number[],
+  covMatrix: number[][] | null,
+  residualStd: number
+): number {
+  if (!covMatrix) return residualStd;
+  let xCovX = 0;
+  for (let i = 0; i < x.length; i++) {
+    let rowSum = 0;
+    for (let j = 0; j < x.length; j++) {
+      rowSum += (covMatrix[i]?.[j] ?? 0) * (x[j] ?? 0);
+    }
+    xCovX += (x[i] ?? 0) * rowSum;
+  }
+  return Math.sqrt(clamp(residualStd * residualStd + Math.max(0, xCovX), 0.25, 12.0));
+}
+
+/**
+ * Regresión lineal ordinaria (OLS) sobre pares (t, y) para detectar tendencias temporales.
+ * Retorna la pendiente (cambio de y por unidad de t).
+ */
+export function computeLinearTrendSlope(points: { t: number; y: number }[]): number {
+  if (points.length < 2) return 0;
+  let sumT = 0;
+  let sumY = 0;
+  for (const p of points) {
+    sumT += p.t;
+    sumY += p.y;
+  }
+  const meanT = sumT / points.length;
+  const meanY = sumY / points.length;
+
+  let num = 0;
+  let den = 0;
+  for (const p of points) {
+    const dt = p.t - meanT;
+    num += dt * (p.y - meanY);
+    den += dt * dt;
+  }
+  if (Math.abs(den) < 1e-8) return 0;
+  return num / den;
+}
+
+/**
+ * Calcula Z-score del último valor respecto a la serie histórica previa.
+ */
+export function computeZScoreAnomaly(history: number[], currentValue: number): {
+  mean: number;
+  std: number;
+  zScore: number;
+} {
+  if (history.length < 2) {
+    return { mean: currentValue, std: 1, zScore: 0 };
+  }
+  const mean = history.reduce((acc, v) => acc + v, 0) / history.length;
+  const variance =
+    history.reduce((acc, v) => acc + (v - mean) ** 2, 0) / Math.max(1, history.length - 1);
+  const std = Math.max(1.5, Math.sqrt(variance));
+  const zScore = (currentValue - mean) / std;
+  return { mean, std, zScore };
+}
+

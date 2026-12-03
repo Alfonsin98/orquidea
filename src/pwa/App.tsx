@@ -93,7 +93,7 @@ export const App: React.FC = () => {
 
       for (const orchid of allOrchids) {
         const orchidLogs = allLogs.filter((l) => l.orchidId === orchid.id);
-        const pred = predictOrchidNeeds(orchid, orchidLogs, allLogs, allFeedback);
+        const pred = predictOrchidNeeds(orchid, orchidLogs, allLogs, allFeedback, allOrchids);
         preds[orchid.id] = pred;
         tipsAcc.push(...pred.tips);
       }

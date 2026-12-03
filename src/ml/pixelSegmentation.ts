@@ -27,16 +27,48 @@ export function analyzePixelsRGBA(
   const cy = height / 2;
   const maxRadius = Math.sqrt(cx * cx + cy * cy) || 1;
 
+  // Primera pasada rápida: estimar luminancia media de la escena para compensación de exposición
+  let lumSampleSum = 0;
+  let lumSampleCount = 0;
+  for (let y = 0; y < height; y += 2) {
+    for (let x = 0; x < width; x += 2) {
+      const idx = (y * width + x) * 4;
+      if (rgba[idx + 3] < 128) continue;
+      const lum = (0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2]) / 255;
+      if (lum > 0.05 && lum < 0.96) {
+        lumSampleSum += lum;
+        lumSampleCount++;
+      }
+    }
+  }
+  const sceneMeanLum = lumSampleCount > 0 ? lumSampleSum / lumSampleCount : 0.5;
+  // Factor suave de compensación de exposición (fotos oscuras en interior se normalizan sin quemar colores)
+  const exposureGain = clamp(0.48 / Math.max(0.22, sceneMeanLum), 0.85, 1.45);
+
+  let textureContrastAcc = 0;
+  let textureSamples = 0;
+
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = (y * width + x) * 4;
-      const r = rgba[idx];
-      const g = rgba[idx + 1];
-      const b = rgba[idx + 2];
+      const r = clamp(Math.round(rgba[idx] * exposureGain), 0, 255);
+      const g = clamp(Math.round(rgba[idx + 1] * exposureGain), 0, 255);
+      const b = clamp(Math.round(rgba[idx + 2] * exposureGain), 0, 255);
       const a = rgba[idx + 3];
       if (a < 128) continue;
 
       const { h, s, v } = rgbToHsv(r, g, b);
+
+      // Medir gradiente de textura local (detecta manchas focales o arrugas por deshidratación)
+      if (x + 1 < width && y + 1 < height) {
+        const rightIdx = (y * width + (x + 1)) * 4;
+        const downIdx = ((y + 1) * width + x) * 4;
+        const lumCurr = 0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2];
+        const lumRight = 0.299 * rgba[rightIdx] + 0.587 * rgba[rightIdx + 1] + 0.114 * rgba[rightIdx + 2];
+        const lumDown = 0.299 * rgba[downIdx] + 0.587 * rgba[downIdx + 1] + 0.114 * rgba[downIdx + 2];
+        textureContrastAcc += (Math.abs(lumCurr - lumRight) + Math.abs(lumCurr - lumDown)) / 510;
+        textureSamples++;
+      }
 
       // Descartar destellos especulares blancos puros y sombras negras profundas de fondo
       if ((v > 0.96 && s < 0.05) || v < 0.07) {
@@ -96,10 +128,12 @@ export function analyzePixelsRGBA(
   const anthocyaninRatio = clamp(anthocyaninWeight / denom, 0, 1);
   const bloomPigmentRatio = clamp(bloomWeight / denom, 0, 1);
   const brightnessMean = clamp(brightnessAcc / denom, 0, 1);
+  const textureContrast = textureSamples > 0 ? textureContrastAcc / textureSamples : 0;
 
-  // Vigor de clorofila: premia verde saludable y penaliza clorosis/necrosis
+  // Vigor de clorofila: premia verde saludable y penaliza clorosis/necrosis y rugosidad extrema foliar
+  const wrinklePenalty = targetPart === 'hojas' && textureContrast > 0.16 ? (textureContrast - 0.16) * 45 : 0;
   const rawGreenVigor =
-    greenRatio * 125 - chlorosisRatio * 55 - necrosisRatio * 75 + (targetPart === 'flores' ? 35 : 12);
+    greenRatio * 125 - chlorosisRatio * 55 - necrosisRatio * 75 - wrinklePenalty + (targetPart === 'flores' ? 35 : 12);
   const greenVigorScore = Math.round(clamp(rawGreenVigor, 8, 98));
 
   // Hidratación del velamen: compara raíces verdes hidratadas vs raíces plateadas secas vs marrones
