@@ -20,6 +20,7 @@ import {
   setPlantNetApiKey,
   THEME_OPTIONS,
 } from '../../constants/appConfig';
+import { testGeminiConnection } from '../../ml/plantIdentifier';
 
 interface Props {
   onDataChanged: () => void;
@@ -34,11 +35,22 @@ export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
   const [activeTheme, setActiveTheme] = useState<AppThemeKey>(() => getStoredTheme());
   const [geminiKey, setGeminiKeyState] = useState(() => getGeminiApiKey());
   const [plantNetKey, setPlantNetKeyState] = useState(() => getPlantNetApiKey());
+  const [testingKey, setTestingKey] = useState(false);
+  const [keyTestStatus, setKeyTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
-  const handleSaveAiKeys = () => {
+  const handleSaveAiKeys = async () => {
     setGeminiApiKey(geminiKey);
     setPlantNetApiKey(plantNetKey);
-    showToast('¡Claves de IA guardadas localmente en tu dispositivo!');
+    if (geminiKey.trim()) {
+      setTestingKey(true);
+      const res = await testGeminiConnection(geminiKey);
+      setKeyTestStatus(res);
+      setTestingKey(false);
+      showToast(res.ok ? res.message : 'Clave guardada, revisa el aviso de prueba.');
+    } else {
+      setKeyTestStatus(null);
+      showToast('¡Claves de IA guardadas localmente!');
+    }
   };
 
   useEffect(() => {
@@ -219,12 +231,29 @@ export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
             <button
               type="button"
               onClick={handleSaveAiKeys}
+              disabled={testingKey}
               className="btn-primary"
               style={{ width: '100%', padding: '9px 12px', fontSize: 12.5, borderRadius: 10 }}
             >
               <Check size={15} />
-              <span>Guardar Claves de IA en el Dispositivo</span>
+              <span>{testingKey ? 'Probando conexión...' : 'Guardar y Probar Claves de IA'}</span>
             </button>
+
+            {keyTestStatus && (
+              <div
+                style={{
+                  marginTop: 8,
+                  padding: '7px 10px',
+                  borderRadius: 8,
+                  fontSize: 11.5,
+                  backgroundColor: keyTestStatus.ok ? 'var(--color-success-light)' : '#FFFBEB',
+                  color: keyTestStatus.ok ? '#065F46' : '#92400E',
+                  border: `1px solid ${keyTestStatus.ok ? '#A7F3D0' : '#FDE68A'}`,
+                }}
+              >
+                {keyTestStatus.message}
+              </div>
+            )}
           </div>
 
           <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', letterSpacing: '0.8px', margin: '0 0 8px 4px' }}>

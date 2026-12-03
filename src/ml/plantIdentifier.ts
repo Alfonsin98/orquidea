@@ -110,6 +110,36 @@ export function matchPlantNameToCatalog(scientificName: string, commonNames: str
   return 'Potos / Philodendron';
 }
 
+async function discoverGeminiModel(apiKey: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const models: { name: string; supportedGenerationMethods?: string[] }[] = data?.models || [];
+    const usable = models
+      .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map((m) => m.name.replace(/^models\//, ''));
+
+    // Orden de preferencia evitando modelos 2.0 deprecados si hay 2.5+ disponibles
+    const preferredOrder = [
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-flash-latest',
+      'gemini-2.5-pro',
+    ];
+    for (const pref of preferredOrder) {
+      if (usable.includes(pref)) return pref;
+    }
+    const anyFlash = usable.find((name) => name.includes('flash') && !name.includes('2.0') && !name.includes('thinking'));
+    if (anyFlash) return anyFlash;
+    return usable.find((name) => !name.includes('embedding') && !name.includes('aqa')) || null;
+  } catch {
+    return null;
+  }
+}
+
 async function callGeminiModel(base64Only: string, prompt: string, model: string, apiKey: string) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetch(url, {
@@ -121,8 +151,8 @@ async function callGeminiModel(base64Only: string, prompt: string, model: string
           parts: [
             { text: prompt },
             {
-              inline_data: {
-                mime_type: 'image/jpeg',
+              inlineData: {
+                mimeType: 'image/jpeg',
                 data: base64Only,
               },
             },
@@ -137,11 +167,48 @@ async function callGeminiModel(base64Only: string, prompt: string, model: string
   });
 
   if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(`Gemini ${model} (${response.status}): ${errText.slice(0, 140)}`);
+    let errMsg = `HTTP ${response.status}`;
+    try {
+      const errJson = await response.json();
+      errMsg = errJson?.error?.message || errMsg;
+    } catch {
+      const errText = await response.text().catch(() => '');
+      if (errText) errMsg = errText.slice(0, 140);
+    }
+    const err = new Error(`Gemini ${model} (${response.status}): ${errMsg}`) as Error & { status?: number };
+    err.status = response.status;
+    throw err;
   }
 
   return response.json();
+}
+
+export async function testGeminiConnection(apiKey: string): Promise<{ ok: boolean; model?: string; message: string }> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
+    return { ok: false, message: 'Ingresa una clave primero.' };
+  }
+  const model = (await discoverGeminiModel(cleanKey)) || 'gemini-2.5-flash';
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: 'Responde solo: OK' }] }],
+        }),
+      }
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      const msg = json?.error?.message || `HTTP ${res.status}`;
+      return { ok: false, message: `Error (${res.status}): ${msg}` };
+    }
+    return { ok: true, model, message: `¡Conectado correctamente con ${model}!` };
+  } catch (e: any) {
+    return { ok: false, message: e?.message || 'Error de red al probar la clave.' };
+  }
 }
 
 async function identifyWithGemini(base64DataUrl: string, apiKey: string): Promise<PlantIdentificationResult> {
@@ -173,9 +240,18 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown ni texto extra):
   let data: any;
   try {
     data = await callGeminiModel(base64Only, prompt, 'gemini-2.5-flash', apiKey);
-  } catch (errFirst) {
-    console.warn('Reintentando con gemini-2.0-flash:', errFirst);
-    data = await callGeminiModel(base64Only, prompt, 'gemini-2.0-flash', apiKey);
+  } catch (errFirst: any) {
+    // Solo buscar otro modelo automáticamente si fue 404 (modelo no encontrado/deprecado)
+    if (errFirst?.status === 404) {
+      const discovered = await discoverGeminiModel(apiKey);
+      if (discovered && discovered !== 'gemini-2.5-flash') {
+        data = await callGeminiModel(base64Only, prompt, discovered, apiKey);
+      } else {
+        throw errFirst;
+      }
+    } else {
+      throw errFirst;
+    }
   }
 
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';

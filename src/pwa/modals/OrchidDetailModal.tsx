@@ -20,6 +20,7 @@ import {
   FERTILIZER_DOSE_LABELS,
   FERTILIZER_LABELS,
   GROWTH_STAGE_LABELS,
+  ORCHID_CATALOG,
   ROOT_CONDITION_LABELS,
   SUBSTRATE_RETENTION_FACTOR,
   WATERING_METHOD_LABELS,
@@ -156,6 +157,7 @@ export const OrchidDetailModal: React.FC<Props> = ({
     }
   };
 
+  const isOrchid = (ORCHID_CATALOG[orchid.genus]?.category || 'Orquídeas') === 'Orquídeas';
   const isWaterDue = prediction.daysUntilNextWatering <= 0;
   const isUrgent = prediction.daysUntilNextWatering <= -2;
 
@@ -676,7 +678,7 @@ export const OrchidDetailModal: React.FC<Props> = ({
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--color-text-secondary)' }}>
                               <span>Clorofila: <strong style={{ color: 'var(--color-success)' }}>{log.photoMetrics.greenVigorScore}%</strong></span>
-                              <span>Velamen: <strong style={{ color: 'var(--color-water)' }}>{log.photoMetrics.velamenHydrationScore}%</strong></span>
+                              <span>{isOrchid ? 'Velamen' : 'Hidratación'}: <strong style={{ color: 'var(--color-water)' }}>{log.photoMetrics.velamenHydrationScore}%</strong></span>
                             </div>
                           </div>
                         )}
@@ -961,7 +963,7 @@ export const OrchidDetailModal: React.FC<Props> = ({
                     </strong>
                   </div>
                   <div style={{ backgroundColor: '#FFF', padding: '8px 10px', borderRadius: 10, border: '1px solid #E5EDE7' }}>
-                    <span style={{ color: 'var(--color-text-muted)', display: 'block', fontSize: 11 }}>Tendencia Velamen:</span>
+                    <span style={{ color: 'var(--color-text-muted)', display: 'block', fontSize: 11 }}>{isOrchid ? 'Tendencia Velamen:' : 'Tendencia Hidratación:'}</span>
                     <strong style={{ color: 'var(--color-water)' }}>
                       {(prediction.velamenSlopePerWeek ?? 0) >= 0 ? '+' : ''}
                       {prediction.velamenSlopePerWeek ?? 0} pts/sem

@@ -660,7 +660,8 @@ export function predictOrchidNeeds(
   const risks = evaluateHealthRisks(orchid, sortedLogs);
   const bloomInsight = evaluateBloomOptimization(orchid, sortedLogs, allCollectionLogs);
 
-  // 5. Tips Adaptativos Explicables
+  // 5. Tips Adaptativos Explicables (adaptados a Orquídeas vs Plantas Generales)
+  const isOrchid = genusProfile.category === 'Orquídeas';
   const tips: AdaptiveTip[] = [];
 
   // Tip de Riego
@@ -673,9 +674,11 @@ export function predictOrchidNeeds(
       category: 'riego',
       priority: daysUntilNextWatering <= -2 ? 'urgente' : 'alta',
       title: daysUntilNextWatering <= -2 ? '¡Riego atrasado sugerido!' : 'Turno de revisión y riego',
-      recommendation: `Se cumplió el ciclo de ${predictedWaterIntervalDays} días adaptado a tu ${genusProfile.commonName}. Revisa si las raíces están plateadas/secas antes de aplicar agua abundante.`,
+      recommendation: isOrchid
+        ? `Se cumplió el ciclo de ${predictedWaterIntervalDays} días adaptado a tu ${genusProfile.commonName}. Revisa si las raíces están plateadas/secas antes de aplicar agua abundante.`
+        : `Se cumplió el ciclo de ${predictedWaterIntervalDays} días adaptado a tu ${genusProfile.commonName}. Comprueba al tacto si los primeros 2–3 cm del sustrato están secos antes de regar.`,
       scientificReason: genusProfile.velamenNote,
-      mlExplanation: `El modelo calculó ${predictedWaterIntervalDays} días combinando el prior del género (${genusProfile.baseWaterDays} d) con retención de ${SUBSTRATE_RETENTION_FACTOR[orchid.substrate]?.label} y ${localSamplesUsed} registros tuyos (${personalWeightPct}% personalización).`,
+      mlExplanation: `El modelo calculó ${predictedWaterIntervalDays} días combinando el perfil de ${genusProfile.genus} (${genusProfile.baseWaterDays} d) con retención de ${SUBSTRATE_RETENTION_FACTOR[orchid.substrate]?.label} y ${localSamplesUsed} registros tuyos (${personalWeightPct}% personalización).`,
       confidencePct,
       personalDataWeightPct: personalWeightPct,
     });
@@ -688,9 +691,12 @@ export function predictOrchidNeeds(
       category: 'riego',
       priority: 'normal',
       title: `Próximo riego estimado en ~${daysUntilNextWatering} días`,
-      recommendation: `El velamen aún retiene humedad interna. Evita encharcamientos y riega solo cuando el sustrato seque.`,
-      scientificReason:
-        'Las raíces epífitas absorben oxígeno cuando el sustrato drena; mantener humedad perpetua ahoga los pelos absorbentes.',
+      recommendation: isOrchid
+        ? `El velamen aún retiene humedad interna. Evita encharcamientos y riega solo cuando el sustrato seque.`
+        : `El sustrato aún retiene humedad suficiente para tus ${genusProfile.commonName}. Evita encharcamientos hasta que seque la capa superior.`,
+      scientificReason: isOrchid
+        ? 'Las raíces epífitas absorben oxígeno cuando el sustrato drena; mantener humedad perpetua ahoga los pelos absorbentes.'
+        : 'Alternar ciclos de humedad y aireación permite que las raíces respiren y previene pudrición por hongos.',
       mlExplanation: `Proyección calculada a ${predictedWaterIntervalDays} días de intervalo según temperatura (${latestLog?.tempDayC || orchid.baselineTempDayC}°C) y ventilación registrada.`,
       confidencePct,
       personalDataWeightPct: personalWeightPct,
@@ -707,9 +713,12 @@ export function predictOrchidNeeds(
       category: 'fertilizacion',
       priority: 'normal',
       title: 'Nutrición recomendada: Dosis suave',
-      recommendation: `Aplica abono suave a 1/4 de la etiqueta. Riega primero con agua clara para humedecer el velamen y evitar quemaduras salinas.`,
-      scientificReason:
-        'La regla de oro del orquidiófilo es "débil, semanalmente": las sales concentradas deshidratan las puntas verdes de crecimiento.',
+      recommendation: isOrchid
+        ? `Aplica abono suave a 1/4 de la etiqueta. Riega primero con agua clara para humedecer el velamen y evitar quemaduras salinas.`
+        : `Aplica fertilizante diluido. Humedece primero la tierra con agua limpia antes de abonar para proteger las raíces.`,
+      scientificReason: isOrchid
+        ? 'La regla de oro del orquidiófilo es "débil, semanalmente": las sales concentradas deshidratan las puntas verdes de crecimiento.'
+        : 'Fertilizar sobre sustrato previamente húmedo evita la acumulación de sales minerales que queman los pelos absorbentes.',
       mlExplanation: `Fase actual: ${orchid.currentStage}. Sugerencia adaptada para no saturar sales en sustrato ${orchid.substrate}.`,
       confidencePct: 80,
       personalDataWeightPct: personalWeightPct,

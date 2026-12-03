@@ -1,8 +1,8 @@
 /**
  * Configuración centralizada de versión, tema visual y preferencias locales de la PWA.
  */
-export const APP_VERSION = 'v9';
-export const APP_VERSION_LABEL = 'OrquiML v9 (Escáner IA Pro + Corona del Inca)';
+export const APP_VERSION = 'v10';
+export const APP_VERSION_LABEL = 'OrquiML v10 (Gemini Auto-Model + Multi-Planta)';
 
 export type PhotoQualityPreset = 'hd' | 'standard';
 export type AppThemeKey = 'morado_rosa' | 'celeste_lila' | 'botanico';
