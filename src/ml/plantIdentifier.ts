@@ -110,33 +110,62 @@ export function matchPlantNameToCatalog(scientificName: string, commonNames: str
   return 'Potos / Philodendron';
 }
 
-async function discoverGeminiModel(apiKey: string): Promise<string | null> {
+let cachedWorkingGeminiModel: string | null = null;
+
+async function discoverGeminiModel(apiKey: string): Promise<{
+  selectedModel: string | null;
+  usableModels: string[];
+  listError?: string;
+}> {
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
     );
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      const errMsg = errJson?.error?.message || `HTTP ${res.status}`;
+      return { selectedModel: null, usableModels: [], listError: errMsg };
+    }
     const data = await res.json();
     const models: { name: string; supportedGenerationMethods?: string[] }[] = data?.models || [];
-    const usable = models
+    const usableModels = models
       .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map((m) => m.name.replace(/^models\//, ''));
 
-    // Orden de preferencia evitando modelos 2.0 deprecados si hay 2.5+ disponibles
+    // Orden de preferencia (prioriza modelos nuevos activos y evita 2.0 deprecados)
     const preferredOrder = [
+      'gemini-3-flash-preview',
       'gemini-2.5-flash',
       'gemini-2.5-flash-lite',
       'gemini-flash-latest',
       'gemini-2.5-pro',
     ];
     for (const pref of preferredOrder) {
-      if (usable.includes(pref)) return pref;
+      if (usableModels.includes(pref)) {
+        return { selectedModel: pref, usableModels };
+      }
     }
-    const anyFlash = usable.find((name) => name.includes('flash') && !name.includes('2.0') && !name.includes('thinking'));
-    if (anyFlash) return anyFlash;
-    return usable.find((name) => !name.includes('embedding') && !name.includes('aqa')) || null;
-  } catch {
-    return null;
+    const anyFlash = usableModels.find(
+      (name) =>
+        (name.includes('flash') || name.includes('hydrogen')) &&
+        !name.includes('2.0') &&
+        !name.includes('thinking') &&
+        !name.includes('tts') &&
+        !name.includes('image')
+    );
+    if (anyFlash) return { selectedModel: anyFlash, usableModels };
+
+    const fallbackAny =
+      usableModels.find(
+        (name) =>
+          !name.includes('embedding') &&
+          !name.includes('aqa') &&
+          !name.includes('2.0') &&
+          !name.includes('tts')
+      ) || null;
+    return { selectedModel: fallbackAny, usableModels };
+  } catch (e: any) {
+    return { selectedModel: null, usableModels: [], listError: e?.message || 'Error de red' };
   }
 }
 
@@ -188,7 +217,11 @@ export async function testGeminiConnection(apiKey: string): Promise<{ ok: boolea
   if (!cleanKey) {
     return { ok: false, message: 'Ingresa una clave primero.' };
   }
-  const model = (await discoverGeminiModel(cleanKey)) || 'gemini-2.5-flash';
+  const discovery = await discoverGeminiModel(cleanKey);
+  if (discovery.listError) {
+    return { ok: false, message: `Clave rechazada por Google: ${discovery.listError}` };
+  }
+  const model = discovery.selectedModel || 'gemini-2.5-flash';
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
@@ -203,8 +236,10 @@ export async function testGeminiConnection(apiKey: string): Promise<{ ok: boolea
     if (!res.ok) {
       const json = await res.json().catch(() => ({}));
       const msg = json?.error?.message || `HTTP ${res.status}`;
-      return { ok: false, message: `Error (${res.status}): ${msg}` };
+      const listHint = discovery.usableModels.length > 0 ? ` (Disponibles: ${discovery.usableModels.slice(0, 4).join(', ')})` : '';
+      return { ok: false, message: `Error con ${model} (${res.status}): ${msg}${listHint}` };
     }
+    cachedWorkingGeminiModel = model;
     return { ok: true, model, message: `¡Conectado correctamente con ${model}!` };
   } catch (e: any) {
     return { ok: false, message: e?.message || 'Error de red al probar la clave.' };
@@ -237,15 +272,26 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown ni texto extra):
   "visualHealthNote": "Evaluación breve del estado visual de la planta en la foto."
 }`;
 
+  let modelToUse = cachedWorkingGeminiModel;
+  if (!modelToUse) {
+    const discovery = await discoverGeminiModel(apiKey);
+    if (discovery.listError) {
+      throw new Error(`Clave Gemini inválida o bloqueada: ${discovery.listError}`);
+    }
+    modelToUse = discovery.selectedModel || 'gemini-2.5-flash';
+  }
+
   let data: any;
   try {
-    data = await callGeminiModel(base64Only, prompt, 'gemini-2.5-flash', apiKey);
+    data = await callGeminiModel(base64Only, prompt, modelToUse, apiKey);
+    cachedWorkingGeminiModel = modelToUse;
   } catch (errFirst: any) {
-    // Solo buscar otro modelo automáticamente si fue 404 (modelo no encontrado/deprecado)
     if (errFirst?.status === 404) {
-      const discovered = await discoverGeminiModel(apiKey);
-      if (discovered && discovered !== 'gemini-2.5-flash') {
-        data = await callGeminiModel(base64Only, prompt, discovered, apiKey);
+      cachedWorkingGeminiModel = null;
+      const discovery = await discoverGeminiModel(apiKey);
+      if (discovery.selectedModel && discovery.selectedModel !== modelToUse) {
+        data = await callGeminiModel(base64Only, prompt, discovery.selectedModel, apiKey);
+        cachedWorkingGeminiModel = discovery.selectedModel;
       } else {
         throw errFirst;
       }
