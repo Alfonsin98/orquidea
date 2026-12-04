@@ -1,4 +1,4 @@
-const CACHE_NAME = 'orquiml-v11';
+const CACHE_NAME = 'orquiml-v12';
 const NETWORK_TIMEOUT_MS = 2200;
 
 const PRECACHE_ASSETS = [

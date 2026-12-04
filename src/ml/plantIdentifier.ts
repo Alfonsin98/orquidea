@@ -112,8 +112,8 @@ export function matchPlantNameToCatalog(scientificName: string, commonNames: str
 
 let cachedWorkingGeminiModel: string | null = null;
 
-async function discoverGeminiModel(apiKey: string): Promise<{
-  selectedModel: string | null;
+async function discoverGeminiModels(apiKey: string): Promise<{
+  candidates: string[];
   usableModels: string[];
   listError?: string;
 }> {
@@ -124,7 +124,7 @@ async function discoverGeminiModel(apiKey: string): Promise<{
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
       const errMsg = errJson?.error?.message || `HTTP ${res.status}`;
-      return { selectedModel: null, usableModels: [], listError: errMsg };
+      return { candidates: [], usableModels: [], listError: errMsg };
     }
     const data = await res.json();
     const models: { name: string; supportedGenerationMethods?: string[] }[] = data?.models || [];
@@ -132,40 +132,52 @@ async function discoverGeminiModel(apiKey: string): Promise<{
       .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map((m) => m.name.replace(/^models\//, ''));
 
-    // Orden de preferencia (prioriza modelos nuevos activos y evita 2.0 deprecados)
+    // Orden de preferencia: priorizar modelos 3.5 / 3.0 / 2.5 activos y evitar 2.0 deprecados
     const preferredOrder = [
+      'gemini-3.5-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-3-flash',
       'gemini-3-flash-preview',
       'gemini-2.5-flash',
       'gemini-2.5-flash-lite',
       'gemini-flash-latest',
+      'gemini-3.5-pro',
       'gemini-2.5-pro',
     ];
+
+    const candidates: string[] = [];
     for (const pref of preferredOrder) {
-      if (usableModels.includes(pref)) {
-        return { selectedModel: pref, usableModels };
+      if (usableModels.includes(pref) && !candidates.includes(pref)) {
+        candidates.push(pref);
       }
     }
-    const anyFlash = usableModels.find(
-      (name) =>
-        (name.includes('flash') || name.includes('hydrogen')) &&
+
+    // Agregar cualquier otro modelo flash/lite disponible que no sea 2.0, thinking, tts ni image
+    for (const name of usableModels) {
+      if (
+        !candidates.includes(name) &&
+        (name.includes('flash') || name.includes('lite') || name.includes('hydrogen')) &&
         !name.includes('2.0') &&
+        !name.includes('1.5') &&
         !name.includes('thinking') &&
         !name.includes('tts') &&
         !name.includes('image')
-    );
-    if (anyFlash) return { selectedModel: anyFlash, usableModels };
+      ) {
+        candidates.push(name);
+      }
+    }
 
-    const fallbackAny =
-      usableModels.find(
-        (name) =>
-          !name.includes('embedding') &&
-          !name.includes('aqa') &&
-          !name.includes('2.0') &&
-          !name.includes('tts')
-      ) || null;
-    return { selectedModel: fallbackAny, usableModels };
+    if (candidates.length === 0) {
+      for (const name of usableModels) {
+        if (!name.includes('embedding') && !name.includes('aqa') && !name.includes('tts')) {
+          candidates.push(name);
+        }
+      }
+    }
+
+    return { candidates, usableModels };
   } catch (e: any) {
-    return { selectedModel: null, usableModels: [], listError: e?.message || 'Error de red' };
+    return { candidates: [], usableModels: [], listError: e?.message || 'Error de red' };
   }
 }
 
@@ -217,33 +229,40 @@ export async function testGeminiConnection(apiKey: string): Promise<{ ok: boolea
   if (!cleanKey) {
     return { ok: false, message: 'Ingresa una clave primero.' };
   }
-  const discovery = await discoverGeminiModel(cleanKey);
+  const discovery = await discoverGeminiModels(cleanKey);
   if (discovery.listError) {
     return { ok: false, message: `Clave rechazada por Google: ${discovery.listError}` };
   }
-  const model = discovery.selectedModel || 'gemini-2.5-flash';
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: 'Responde solo: OK' }] }],
-        }),
+
+  const toTry = discovery.candidates.length > 0 ? discovery.candidates.slice(0, 5) : ['gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+  let lastError = 'Sin respuesta';
+
+  for (const model of toTry) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: 'Responde solo: OK' }] }],
+          }),
+        }
+      );
+      if (res.ok) {
+        cachedWorkingGeminiModel = model;
+        return { ok: true, model, message: `¡Conectado correctamente con ${model}!` };
       }
-    );
-    if (!res.ok) {
       const json = await res.json().catch(() => ({}));
       const msg = json?.error?.message || `HTTP ${res.status}`;
-      const listHint = discovery.usableModels.length > 0 ? ` (Disponibles: ${discovery.usableModels.slice(0, 4).join(', ')})` : '';
-      return { ok: false, message: `Error con ${model} (${res.status}): ${msg}${listHint}` };
+      lastError = `${model} (${res.status}): ${msg}`;
+    } catch (e: any) {
+      lastError = e?.message || 'Error de red';
     }
-    cachedWorkingGeminiModel = model;
-    return { ok: true, model, message: `¡Conectado correctamente con ${model}!` };
-  } catch (e: any) {
-    return { ok: false, message: e?.message || 'Error de red al probar la clave.' };
   }
+
+  const listHint = discovery.usableModels.length > 0 ? ` | Modelos en tu cuenta: ${discovery.usableModels.slice(0, 6).join(', ')}` : '';
+  return { ok: false, message: `${lastError}${listHint}` };
 }
 
 async function identifyWithGemini(base64DataUrl: string, apiKey: string): Promise<PlantIdentificationResult> {
@@ -272,32 +291,37 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown ni texto extra):
   "visualHealthNote": "Evaluación breve del estado visual de la planta en la foto."
 }`;
 
-  let modelToUse = cachedWorkingGeminiModel;
-  if (!modelToUse) {
-    const discovery = await discoverGeminiModel(apiKey);
-    if (discovery.listError) {
-      throw new Error(`Clave Gemini inválida o bloqueada: ${discovery.listError}`);
-    }
-    modelToUse = discovery.selectedModel || 'gemini-2.5-flash';
+  const candidateModels: string[] = [];
+  if (cachedWorkingGeminiModel) {
+    candidateModels.push(cachedWorkingGeminiModel);
+  }
+  const discovery = await discoverGeminiModels(apiKey);
+  if (discovery.listError) {
+    throw new Error(`Clave Gemini inválida o bloqueada: ${discovery.listError}`);
+  }
+  for (const m of discovery.candidates) {
+    if (!candidateModels.includes(m)) candidateModels.push(m);
+  }
+  if (candidateModels.length === 0) {
+    candidateModels.push('gemini-3.5-flash-lite', 'gemini-2.5-flash');
   }
 
-  let data: any;
-  try {
-    data = await callGeminiModel(base64Only, prompt, modelToUse, apiKey);
-    cachedWorkingGeminiModel = modelToUse;
-  } catch (errFirst: any) {
-    if (errFirst?.status === 404) {
-      cachedWorkingGeminiModel = null;
-      const discovery = await discoverGeminiModel(apiKey);
-      if (discovery.selectedModel && discovery.selectedModel !== modelToUse) {
-        data = await callGeminiModel(base64Only, prompt, discovery.selectedModel, apiKey);
-        cachedWorkingGeminiModel = discovery.selectedModel;
-      } else {
-        throw errFirst;
+  let data: any = null;
+  let lastErr: any = null;
+  for (const model of candidateModels.slice(0, 5)) {
+    try {
+      data = await callGeminiModel(base64Only, prompt, model, apiKey);
+      cachedWorkingGeminiModel = model;
+      break;
+    } catch (err: any) {
+      lastErr = err;
+      if (cachedWorkingGeminiModel === model) {
+        cachedWorkingGeminiModel = null;
       }
-    } else {
-      throw errFirst;
     }
+  }
+  if (!data) {
+    throw lastErr || new Error('No se pudo conectar con ningún modelo Gemini disponible.');
   }
 
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
