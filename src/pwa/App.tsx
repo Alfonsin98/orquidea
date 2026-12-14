@@ -193,6 +193,61 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleBulkWatering = async (targetOrchids: Orchid[]) => {
+    if (targetOrchids.length === 0) return;
+    if (!confirm(`¿Confirmas registrar riego hoy para las ${targetOrchids.length} plantas?`)) {
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    await Promise.all(
+      targetOrchids.map((orchid, idx) => {
+        const latestLog = logs
+          .filter((l) => l.orchidId === orchid.id)
+          .sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime())[0];
+
+        const bulkLog: CareLog = {
+          id: `log_bulk_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+          orchidId: orchid.id,
+          recordedAt: nowIso,
+          eventType: 'riego',
+          watered: true,
+          wateringMethod: latestLog?.wateringMethod && latestLog.wateringMethod !== 'ninguno'
+            ? latestLog.wateringMethod
+            : 'riego_superior',
+          misted: false,
+          fertilized: false,
+          fertilizerType: 'ninguno',
+          fertilizerDose: 'ninguna',
+          repotted: false,
+          newSubstrate: null,
+          pruned: false,
+          leafCount: latestLog?.leafCount ?? 4,
+          newLeafCount: 0,
+          spikeCount: latestLog?.spikeCount ?? 0,
+          bloomCount: latestLog?.bloomCount ?? 0,
+          rootCondition: 'verdes_hidratadas',
+          leafCondition: latestLog?.leafCondition ?? 'firmes_verdes',
+          pseudobulbCondition: latestLog?.pseudobulbCondition ?? 'no_aplica',
+          growthStage: orchid.currentStage,
+          healthScore: latestLog?.healthScore ?? 85,
+          tempDayC: latestLog?.tempDayC ?? orchid.baselineTempDayC,
+          tempNightC: latestLog?.tempNightC ?? orchid.baselineTempNightC,
+          humidityPct: latestLog?.humidityPct ?? orchid.baselineHumidityPct,
+          lightLevel: orchid.defaultLight,
+          ventilation: orchid.defaultVentilation,
+          photoUri: null,
+          photoMetrics: null,
+          notes: 'Riego masivo registrado',
+        };
+        return saveCareLog(bulkLog);
+      })
+    );
+
+    showToast(`💧 ¡Riego masivo registrado para ${targetOrchids.length} plantas!`);
+    await loadAllData();
+  };
+
   // Calibración de tips
   const handleTipFeedback = async (tipKey: string, feedback: TipFeedbackValue) => {
     const tip = activeTips.find((t) => t.tipKey === tipKey);
@@ -367,6 +422,7 @@ export const App: React.FC = () => {
                 items={collectionItems}
                 onOpenDetail={handleOpenDetail}
                 onQuickLog={handleQuickLog}
+                onBulkWater={handleBulkWatering}
                 onAddNewOrchid={() => {
                   setEditingOrchid(null);
                   setShowNewOrchid(true);

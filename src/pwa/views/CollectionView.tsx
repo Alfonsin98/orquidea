@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, Plus, Sparkles, X } from 'lucide-react';
+import { Search, Plus, Sparkles, X, Droplet } from 'lucide-react';
 import { Orchid, OrchidMLPrediction, PlantCategory } from '../../types/orchid';
 import { ORCHID_CATALOG } from '../../data/orchidCatalog';
 import { OrchidCard } from '../components/OrchidCard';
@@ -8,6 +8,7 @@ interface Props {
   items: { orchid: Orchid; prediction: OrchidMLPrediction }[];
   onOpenDetail: (orchid: Orchid) => void;
   onQuickLog: (orchid: Orchid) => void;
+  onBulkWater: (orchids: Orchid[]) => Promise<void>;
   onAddNewOrchid: () => void;
 }
 
@@ -25,10 +26,21 @@ export const CollectionView: React.FC<Props> = ({
   items,
   onOpenDetail,
   onQuickLog,
+  onBulkWater,
   onAddNewOrchid,
 }) => {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'todos' | PlantCategory>('todos');
+  const [bulkWatering, setBulkWatering] = useState(false);
+
+  const handleBulkWaterClick = async () => {
+    try {
+      setBulkWatering(true);
+      await onBulkWater(items.map((i) => i.orchid));
+    } finally {
+      setBulkWatering(false);
+    }
+  };
 
   const filteredItems = items.filter(({ orchid }) => {
     const plantCategory = ORCHID_CATALOG[orchid.genus]?.category || 'Orquídeas';
@@ -109,6 +121,58 @@ export const CollectionView: React.FC<Props> = ({
           );
         })}
       </div>
+
+      {/* Barra de Riego Masivo */}
+      {items.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+            backgroundColor: 'var(--color-water-light)',
+            border: '1px solid #BAE6FD',
+            borderRadius: 14,
+            padding: '8px 12px',
+            marginBottom: 12,
+          }}
+        >
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 600 }}>
+            {items.filter((i) => i.prediction.daysUntilNextWatering <= 0).length > 0 ? (
+              <span>
+                <strong style={{ color: 'var(--color-water)' }}>
+                  {items.filter((i) => i.prediction.daysUntilNextWatering <= 0).length}
+                </strong>{' '}
+                por regar hoy
+              </span>
+            ) : (
+              <span>Todas al día ({items.length} plantas)</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleBulkWaterClick}
+            disabled={bulkWatering}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '7px 12px',
+              borderRadius: 10,
+              border: 'none',
+              backgroundColor: 'var(--color-water)',
+              color: '#FFF',
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: bulkWatering ? 'wait' : 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <Droplet size={14} />
+            <span>{bulkWatering ? 'Registrando...' : `Riego Masivo (${items.length})`}</span>
+          </button>
+        </div>
+      )}
 
       {/* Lista de tarjetas en rejilla responsiva */}
       {filteredItems.length === 0 ? (

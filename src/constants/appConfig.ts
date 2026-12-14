@@ -1,8 +1,8 @@
 /**
  * Configuración centralizada de versión, tema visual y preferencias locales de la PWA.
  */
-export const APP_VERSION = 'v12';
-export const APP_VERSION_LABEL = 'OrquiML v12 (Gemini 3.5 Flash-Lite + Multi-Fallback)';
+export const APP_VERSION = 'v13';
+export const APP_VERSION_LABEL = 'OrquiML v13 (Riego Masivo + Gemini 3.5)';
 
 export type PhotoQualityPreset = 'hd' | 'standard';
 export type AppThemeKey = 'morado_rosa' | 'celeste_lila' | 'botanico';
