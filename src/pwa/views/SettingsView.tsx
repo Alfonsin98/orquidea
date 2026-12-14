@@ -13,11 +13,13 @@ import {
   getGeminiApiKey,
   getPhotoQualityPreset,
   getPlantNetApiKey,
+  getPreferredGeminiModel,
   getStoredTheme,
   PhotoQualityPreset,
   setGeminiApiKey,
   setPhotoQualityPreset,
   setPlantNetApiKey,
+  setPreferredGeminiModel,
   THEME_OPTIONS,
 } from '../../constants/appConfig';
 import { testGeminiConnection } from '../../ml/plantIdentifier';
@@ -34,16 +36,22 @@ export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
   const [photoQuality, setPhotoQuality] = useState<PhotoQualityPreset>(() => getPhotoQualityPreset());
   const [activeTheme, setActiveTheme] = useState<AppThemeKey>(() => getStoredTheme());
   const [geminiKey, setGeminiKeyState] = useState(() => getGeminiApiKey());
+  const [geminiModel, setGeminiModelState] = useState(() => getPreferredGeminiModel());
+  const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
   const [plantNetKey, setPlantNetKeyState] = useState(() => getPlantNetApiKey());
   const [testingKey, setTestingKey] = useState(false);
   const [keyTestStatus, setKeyTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   const handleSaveAiKeys = async () => {
     setGeminiApiKey(geminiKey);
+    setPreferredGeminiModel(geminiModel);
     setPlantNetApiKey(plantNetKey);
     if (geminiKey.trim()) {
       setTestingKey(true);
       const res = await testGeminiConnection(geminiKey);
+      if (res.availableModels && res.availableModels.length > 0) {
+        setDiscoveredModels(res.availableModels);
+      }
       setKeyTestStatus(res);
       setTestingKey(false);
       showToast(res.ok ? res.message : 'Clave guardada, revisa el aviso de prueba.');
@@ -212,6 +220,41 @@ export const SettingsView: React.FC<Props> = ({ onDataChanged, showToast }) => {
                 value={geminiKey}
                 onChange={(e) => setGeminiKeyState(e.target.value)}
               />
+            </div>
+
+            <div className="form-group" style={{ marginBottom: 8 }}>
+              <label className="form-label">Versión / Modelo de Gemini</label>
+              <select
+                className="form-input"
+                value={geminiModel}
+                onChange={(e) => {
+                  setGeminiModelState(e.target.value);
+                  setPreferredGeminiModel(e.target.value);
+                }}
+              >
+                <option value="auto">Automático (El más nuevo disponible en tu cuenta)</option>
+                <option value="gemini-flash-latest">gemini-flash-latest (Último Flash oficial)</option>
+                <option value="gemini-pro-latest">gemini-pro-latest (Último Pro oficial)</option>
+                <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                <option value="gemini-3.5-pro">gemini-3.5-pro</option>
+                {discoveredModels
+                  .filter(
+                    (m) =>
+                      ![
+                        'gemini-flash-latest',
+                        'gemini-pro-latest',
+                        'gemini-3.5-flash',
+                        'gemini-3.5-flash-lite',
+                        'gemini-3.5-pro',
+                      ].includes(m)
+                  )
+                  .map((m) => (
+                    <option key={m} value={m}>
+                      {m} (Disponible en tu cuenta)
+                    </option>
+                  ))}
+              </select>
             </div>
 
             <div className="form-group" style={{ marginBottom: 10 }}>

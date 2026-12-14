@@ -1,8 +1,8 @@
 /**
  * Configuración centralizada de versión, tema visual y preferencias locales de la PWA.
  */
-export const APP_VERSION = 'v13';
-export const APP_VERSION_LABEL = 'OrquiML v13 (Riego Masivo + Gemini 3.5)';
+export const APP_VERSION = 'v14';
+export const APP_VERSION_LABEL = 'OrquiML v14 (Gemini Latest + Selector de Modelo)';
 
 export type PhotoQualityPreset = 'hd' | 'standard';
 export type AppThemeKey = 'morado_rosa' | 'celeste_lila' | 'botanico';
@@ -10,7 +10,26 @@ export type AppThemeKey = 'morado_rosa' | 'celeste_lila' | 'botanico';
 const PHOTO_QUALITY_STORAGE_KEY = 'orquiml_photo_quality';
 const THEME_STORAGE_KEY = 'orquiml_theme';
 const GEMINI_KEY_STORAGE = 'orquiml_gemini_api_key';
+const GEMINI_MODEL_STORAGE = 'orquiml_gemini_model';
 const PLANTNET_KEY_STORAGE = 'orquiml_plantnet_api_key';
+
+export function getPreferredGeminiModel(): string {
+  try {
+    return localStorage.getItem(GEMINI_MODEL_STORAGE)?.trim() || 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function setPreferredGeminiModel(model: string): void {
+  try {
+    const trimmed = model.trim();
+    if (trimmed && trimmed !== 'auto') localStorage.setItem(GEMINI_MODEL_STORAGE, trimmed);
+    else localStorage.removeItem(GEMINI_MODEL_STORAGE);
+  } catch {
+    // ignorar
+  }
+}
 
 export function getGeminiApiKey(): string {
   try {

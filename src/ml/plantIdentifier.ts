@@ -1,4 +1,4 @@
-import { getGeminiApiKey, getPlantNetApiKey } from '../constants/appConfig';
+import { getGeminiApiKey, getPlantNetApiKey, getPreferredGeminiModel } from '../constants/appConfig';
 import { ORCHID_CATALOG } from '../data/orchidCatalog';
 import {
   GrowthStage,
@@ -112,6 +112,41 @@ export function matchPlantNameToCatalog(scientificName: string, commonNames: str
 
 let cachedWorkingGeminiModel: string | null = null;
 
+function scoreGeminiModel(name: string): number {
+  if (
+    name.includes('embedding') ||
+    name.includes('aqa') ||
+    name.includes('tts') ||
+    name.includes('image') ||
+    name.includes('robotics') ||
+    name.includes('computer-use') ||
+    name.includes('audio') ||
+    name.includes('thinking') ||
+    name.includes('1.5') ||
+    name.includes('2.0')
+  ) {
+    return -1000;
+  }
+
+  let score = 0;
+  if (name === 'gemini-flash-latest') score += 360;
+  else if (name === 'gemini-pro-latest') score += 340;
+
+  const verMatch = name.match(/gemini-(\d+)(?:\.(\d+))?/);
+  if (verMatch) {
+    const major = parseInt(verMatch[1], 10) || 0;
+    const minor = parseInt(verMatch[2] || '0', 10) || 0;
+    score += major * 100 + minor * 10;
+  }
+
+  if (name.includes('flash')) score += 25;
+  else if (name.includes('pro')) score += 18;
+  if (name.includes('lite')) score -= 8;
+  if (name.includes('preview') || name.includes('exp')) score -= 2;
+
+  return score;
+}
+
 async function discoverGeminiModels(apiKey: string): Promise<{
   candidates: string[];
   usableModels: string[];
@@ -132,49 +167,12 @@ async function discoverGeminiModels(apiKey: string): Promise<{
       .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map((m) => m.name.replace(/^models\//, ''));
 
-    // Orden de preferencia: priorizar modelos 3.5 / 3.0 / 2.5 activos y evitar 2.0 deprecados
-    const preferredOrder = [
-      'gemini-3.5-flash',
-      'gemini-3.5-flash-lite',
-      'gemini-3-flash',
-      'gemini-3-flash-preview',
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-flash-latest',
-      'gemini-3.5-pro',
-      'gemini-2.5-pro',
-    ];
+    // Ordenar dinámicamente de la versión más nueva (4.x, 3.5, flash-latest, 3.0, 2.5) a la más antigua
+    const sorted = [...usableModels]
+      .filter((name) => scoreGeminiModel(name) > 0)
+      .sort((a, b) => scoreGeminiModel(b) - scoreGeminiModel(a));
 
-    const candidates: string[] = [];
-    for (const pref of preferredOrder) {
-      if (usableModels.includes(pref) && !candidates.includes(pref)) {
-        candidates.push(pref);
-      }
-    }
-
-    // Agregar cualquier otro modelo flash/lite disponible que no sea 2.0, thinking, tts ni image
-    for (const name of usableModels) {
-      if (
-        !candidates.includes(name) &&
-        (name.includes('flash') || name.includes('lite') || name.includes('hydrogen')) &&
-        !name.includes('2.0') &&
-        !name.includes('1.5') &&
-        !name.includes('thinking') &&
-        !name.includes('tts') &&
-        !name.includes('image')
-      ) {
-        candidates.push(name);
-      }
-    }
-
-    if (candidates.length === 0) {
-      for (const name of usableModels) {
-        if (!name.includes('embedding') && !name.includes('aqa') && !name.includes('tts')) {
-          candidates.push(name);
-        }
-      }
-    }
-
+    const candidates = sorted.length > 0 ? sorted : usableModels.filter((n) => !n.includes('embedding') && !n.includes('tts'));
     return { candidates, usableModels };
   } catch (e: any) {
     return { candidates: [], usableModels: [], listError: e?.message || 'Error de red' };
@@ -224,7 +222,12 @@ async function callGeminiModel(base64Only: string, prompt: string, model: string
   return response.json();
 }
 
-export async function testGeminiConnection(apiKey: string): Promise<{ ok: boolean; model?: string; message: string }> {
+export async function testGeminiConnection(apiKey: string): Promise<{
+  ok: boolean;
+  model?: string;
+  availableModels?: string[];
+  message: string;
+}> {
   const cleanKey = apiKey.trim();
   if (!cleanKey) {
     return { ok: false, message: 'Ingresa una clave primero.' };
@@ -234,7 +237,18 @@ export async function testGeminiConnection(apiKey: string): Promise<{ ok: boolea
     return { ok: false, message: `Clave rechazada por Google: ${discovery.listError}` };
   }
 
-  const toTry = discovery.candidates.length > 0 ? discovery.candidates.slice(0, 5) : ['gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+  const preferred = getPreferredGeminiModel();
+  const toTry: string[] = [];
+  if (preferred && preferred !== 'auto') {
+    toTry.push(preferred);
+  }
+  for (const m of discovery.candidates.slice(0, 6)) {
+    if (!toTry.includes(m)) toTry.push(m);
+  }
+  if (toTry.length === 0) {
+    toTry.push('gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash');
+  }
+
   let lastError = 'Sin respuesta';
 
   for (const model of toTry) {
@@ -251,7 +265,12 @@ export async function testGeminiConnection(apiKey: string): Promise<{ ok: boolea
       );
       if (res.ok) {
         cachedWorkingGeminiModel = model;
-        return { ok: true, model, message: `¡Conectado correctamente con ${model}!` };
+        return {
+          ok: true,
+          model,
+          availableModels: discovery.candidates.slice(0, 10),
+          message: `¡Conectado correctamente con ${model}!`,
+        };
       }
       const json = await res.json().catch(() => ({}));
       const msg = json?.error?.message || `HTTP ${res.status}`;
@@ -262,7 +281,7 @@ export async function testGeminiConnection(apiKey: string): Promise<{ ok: boolea
   }
 
   const listHint = discovery.usableModels.length > 0 ? ` | Modelos en tu cuenta: ${discovery.usableModels.slice(0, 6).join(', ')}` : '';
-  return { ok: false, message: `${lastError}${listHint}` };
+  return { ok: false, availableModels: discovery.candidates.slice(0, 10), message: `${lastError}${listHint}` };
 }
 
 async function identifyWithGemini(base64DataUrl: string, apiKey: string): Promise<PlantIdentificationResult> {
@@ -291,8 +310,12 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown ni texto extra):
   "visualHealthNote": "Evaluación breve del estado visual de la planta en la foto."
 }`;
 
+  const preferred = getPreferredGeminiModel();
   const candidateModels: string[] = [];
-  if (cachedWorkingGeminiModel) {
+  if (preferred && preferred !== 'auto') {
+    candidateModels.push(preferred);
+  }
+  if (cachedWorkingGeminiModel && !candidateModels.includes(cachedWorkingGeminiModel)) {
     candidateModels.push(cachedWorkingGeminiModel);
   }
   const discovery = await discoverGeminiModels(apiKey);
@@ -303,7 +326,7 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown ni texto extra):
     if (!candidateModels.includes(m)) candidateModels.push(m);
   }
   if (candidateModels.length === 0) {
-    candidateModels.push('gemini-3.5-flash-lite', 'gemini-2.5-flash');
+    candidateModels.push('gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash');
   }
 
   let data: any = null;
